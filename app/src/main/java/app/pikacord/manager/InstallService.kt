@@ -20,6 +20,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Runs the whole download -> verify -> patch -> sign -> install pipeline in a foreground service,
@@ -69,6 +70,18 @@ class InstallService : Service() {
             setStage(getString(R.string.status_fetching))
             val manifest = ManifestClient.fetch()
             setStage(getString(R.string.status_manifest, manifest.discord.version, manifest.discord.parts.size))
+
+            if (manifest.keepPackage) {
+                // Same package as stock Discord: save its APKs, then ask for the uninstall so the
+                // re-signed build can take its place. Next Install uses the saved copy.
+                val installed = InstalledDiscord.fromPackage(this)
+                if (installed != null) {
+                    setStage(getString(R.string.status_saving_discord))
+                    val saved = withContext(Dispatchers.IO) { InstalledDiscord.snapshot(this@InstallService, installed) }
+                    if (!saved) throw IllegalStateException(getString(R.string.status_snapshot_failed))
+                    throw IllegalStateException(getString(R.string.status_uninstall_discord))
+                }
+            }
 
             // Fresh work dir per run: stale downloads/patched APKs from earlier attempts could be
             // hundreds of MB and the installed-Discord path no longer needs them at all.

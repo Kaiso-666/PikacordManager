@@ -35,9 +35,14 @@ class ApkPatcher(private val context: Context) {
 
         val installed = InstalledDiscord.find(context)
         if (installed != null) {
-            onStage("Using your installed Discord ${installed.versionName} (${installed.splits.size + 1} parts)…")
+            if (!installed.fromBackup) {
+                onStage("Saving a copy of your Discord files…")
+                runCatching { InstalledDiscord.snapshot(context, installed) }
+            }
+            val source = if (installed.fromBackup) "saved" else "installed"
+            onStage("Using your $source Discord ${installed.versionName} (${installed.splits.size + 1} parts)…")
             val attempt = runCatching {
-                patchParts(installed.base, installed.splits, hbc, workDir)
+                patchParts(installed.base, installed.splits, hbc, manifest.keepPackage, workDir)
             }
             if (attempt.isSuccess) {
                 return@withContext Outcome(attempt.getOrThrow(), installed.versionName)
@@ -75,6 +80,7 @@ class ApkPatcher(private val context: Context) {
             base = partFiles["base"]!!,
             splits = partNames.drop(1).map { partFiles[it]!! },
             hbc = hbc,
+            keepPackage = manifest.keepPackage,
             workDir = workDir,
         )
         Outcome(results, d.version)
@@ -96,7 +102,7 @@ class ApkPatcher(private val context: Context) {
     }
 
     /** Runs signing identity load + patch/sign; returns the patched APKs (base first). */
-    private fun patchParts(base: File, splits: List<File>, hbc: File?, workDir: File): List<File> {
+    private fun patchParts(base: File, splits: List<File>, hbc: File?, keepPackage: Boolean, workDir: File): List<File> {
         val identity = loadOrCreateIdentity()
         val outDir = File(workDir, "out")
         if (outDir.exists()) outDir.deleteRecursively()
@@ -105,7 +111,7 @@ class ApkPatcher(private val context: Context) {
             base = base,
             splits = splits,
             outDir = outDir,
-            patch = DiscordPatchStep.ManifestPatch(),
+            patch = DiscordPatchStep.ManifestPatch(keepOriginalPackage = keepPackage),
             hbcAsset = hbc,
         ).map { it.output }
     }

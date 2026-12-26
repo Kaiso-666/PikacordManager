@@ -1,6 +1,7 @@
 package app.pikacord.manager
 
 import android.content.Context
+import org.json.JSONObject
 import java.io.File
 import java.util.zip.ZipFile
 
@@ -9,21 +10,31 @@ import java.util.zip.ZipFile
  * Patching from it keeps the exact version, ABI, density, language splits, dex and native code
  * of the stock app that already runs on this device, so there is nothing big to download and the
  * loader hook lands in the same ReactInstance class the device actually executes.
+ *
+ * A copy is also kept in the manager's private storage ([snapshot]) so we can still patch the
+ * same files after the user uninstalls the official Discord app (needed when the patched build
+ * keeps package `com.discord` and must be installed fresh in its place).
  */
 data class InstalledDiscord(
     val versionName: String,
     val versionCode: Long,
     val base: File,
     val splits: List<File>,
+    val fromBackup: Boolean = false,
 ) {
     companion object {
         const val PACKAGE = "com.discord"
+        private const val BACKUP_DIR = "discord-source"
+        private const val META = "meta.json"
 
-        /**
-         * Null when Discord is not installed, is hidden from us (package visibility) or its APK
-         * files cannot be opened; the caller then falls back to the pinned download.
-         */
-        fun find(context: Context): InstalledDiscord? {
+        fun isInstalled(context: Context): Boolean = fromPackage(context) != null
+
+        /** Installed Discord first, then a previously saved copy; null when neither is usable. */
+        fun find(context: Context): InstalledDiscord? =
+            fromPackage(context) ?: fromBackup(context)
+
+        /** Null when Discord is absent, hidden from us (package visibility) or unreadable. */
+        fun fromPackage(context: Context): InstalledDiscord? {
             val pm = context.packageManager
             val info = runCatching {
                 @Suppress("DEPRECATION")
@@ -47,6 +58,70 @@ data class InstalledDiscord(
                 base = base,
                 splits = splits,
             )
+        }
+
+        /** Copies base + splits into private storage once per Discord version. False on failure. */
+        fun snapshot(context: Context, src: InstalledDiscord): Boolean {
+            if (src.fromBackup) return true
+            val dir = File(context.filesDir, BACKUP_DIR)
+            val existing = fromBackup(context)
+            if (existing != null && existing.versionCode == src.versionCode &&
+                existing.base.length() == src.base.length() &&
+                existing.splits.size == src.splits.size &&
+                existing.splits.zip(src.splits).all { (a, b) -> a.length() == b.length() }
+            ) return true
+            return runCatching {
+                if (dir.exists()) dir.deleteRecursively()
+                dir.mkdirs()
+                val baseDst = File(dir, "base.apk")
+                copy(src.base, baseDst)
+                val splitNames = mutableListOf<String>()
+                src.splits.forEachIndexed { i, split ->
+                    val name = "split-$i.apk"
+                    copy(split, File(dir, name))
+                    splitNames.add(name)
+                }
+                val meta = JSONObject()
+                    .put("versionName", src.versionName)
+                    .put("versionCode", src.versionCode)
+                    .put("base", baseDst.name)
+                    .put("splits", org.json.JSONArray(splitNames))
+                File(dir, META).writeText(meta.toString(), Charsets.UTF_8)
+                readableApk(baseDst) && splitNames.all { readableApk(File(dir, it)) }
+            }.getOrDefault(false).also { if (!it) runCatching { dir.deleteRecursively() } }
+        }
+
+        private fun fromBackup(context: Context): InstalledDiscord? {
+            val dir = File(context.filesDir, BACKUP_DIR)
+            val metaFile = File(dir, META)
+            if (!metaFile.isFile) return null
+            return runCatching {
+                val meta = JSONObject(metaFile.readText(Charsets.UTF_8))
+                val base = File(dir, meta.getString("base"))
+                val arr = meta.getJSONArray("splits")
+                val splits = (0 until arr.length()).map { File(dir, arr.getString(it)) }
+                if (!readableApk(base) || splits.any { !readableApk(it) }) return null
+                InstalledDiscord(
+                    versionName = meta.optString("versionName", "?"),
+                    versionCode = meta.optLong("versionCode"),
+                    base = base,
+                    splits = splits,
+                    fromBackup = true,
+                )
+            }.getOrNull()
+        }
+
+        private fun copy(src: File, dst: File) {
+            src.inputStream().use { input ->
+                dst.outputStream().use { out ->
+                    val buf = ByteArray(64 * 1024)
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        out.write(buf, 0, n)
+                    }
+                }
+            }
         }
 
         /** True when the APK can actually be opened (world-readable /data/app files, readable zip). */

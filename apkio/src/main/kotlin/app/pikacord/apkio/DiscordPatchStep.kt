@@ -15,6 +15,8 @@ class DiscordPatchStep(private val identity: SigningIdentity) {
         /** Only set once the loader dex that defines this class is present. */
         val wrapperApplication: String? = null,
         val newLabel: String = "Pikacord",
+        /** Diagnostic/overwrite mode: leave AndroidManifest.xml byte-for-byte untouched. */
+        val keepOriginalPackage: Boolean = false,
     )
 
     data class PatchResult(
@@ -33,20 +35,25 @@ class DiscordPatchStep(private val identity: SigningIdentity) {
 
         val manifestBytes = readManifest(apk)
             ?: throw IllegalArgumentException("APK has no AndroidManifest.xml: ${apk.name}")
-        val editor = AxmlEditor(manifestBytes)
-        val oldPkg = editor.attrValue("manifest", "package")
+        val oldPkg = AxmlEditor(manifestBytes).attrValue("manifest", "package")
             ?: throw IllegalArgumentException("manifest has no package: ${apk.name}")
-        editor.renameManifest(
-            oldPkg = oldPkg,
-            newPkg = patch.newPkg,
-            wrapperApplication = patch.wrapperApplication,
-            newLabel = patch.newLabel,
-        )
 
         val rebuilt = File(outDir, "${apk.nameWithoutExtension}-rebuilt.apk")
         val replacements = mutableMapOf<String, ByteArray>()
-        // Add manifest replacement
-        replacements[MANIFEST_ENTRY] = editor.toByteArray()
+        val newPkg: String
+        if (patch.keepOriginalPackage) {
+            newPkg = oldPkg
+        } else {
+            val editor = AxmlEditor(manifestBytes)
+            editor.renameManifest(
+                oldPkg = oldPkg,
+                newPkg = patch.newPkg,
+                wrapperApplication = patch.wrapperApplication,
+                newLabel = patch.newLabel,
+            )
+            replacements[MANIFEST_ENTRY] = editor.toByteArray()
+            newPkg = patch.newPkg
+        }
         // Add HBC asset replacement if provided
         if (hbcAsset != null) {
             replacements[LoaderPatch.HBC_ASSET_PATH] = hbcAsset.readBytes()
@@ -67,7 +74,7 @@ class DiscordPatchStep(private val identity: SigningIdentity) {
                 input = apk,
                 output = output,
                 oldPackage = oldPkg,
-                newPackage = patch.newPkg,
+                newPackage = newPkg,
                 entriesBefore = countEntries(apk),
                 entriesAfter = entriesAfter,
                 hookPatched = hbcAsset != null,

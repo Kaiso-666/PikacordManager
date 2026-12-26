@@ -27,6 +27,9 @@
     <string name="status_installed">Open Pikacord from here or your launcher. The official Discord app is unchanged.</string>
     <string name="status_installed_notif">Pikacord installed — tap to open the manager</string>
     <string name="status_error">Couldn\'t finish: %1$s</string>
+    <string name="status_saving_discord">Saving a copy of your Discord files…</string>
+    <string name="status_uninstall_discord">Saved Discord\'s files. Uninstall the official Discord app, then tap Install again. Your Discord login on this phone will be removed.</string>
+    <string name="status_snapshot_failed">Couldn\'t save Discord\'s files (storage full?). Free some space and try again.</string>
     <string name="status_need_permission">Allow \"Install unknown apps\" for Pikacord Manager, then tap Install again.</string>
     <string name="open_failed">Pikacord isn\'t installed anymore. Tap Install to build it again.</string>
 
