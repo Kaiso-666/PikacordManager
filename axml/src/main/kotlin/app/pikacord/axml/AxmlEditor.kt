@@ -75,16 +75,25 @@ class AxmlEditor(source: ByteArray) {
             for (a in el.attrs) {
                 val name = strings.getOrNull(a.nameIdx) ?: continue
                 val ns = if (a.nsIdx == -1) null else strings.getOrNull(a.nsIdx)
+                // Renamed without consulting the old value (these attrs are often resource references,
+                // e.g. android:label=@string/app_name, where attrString() is null).
+                if (elName == "manifest" && name == "package" && ns == null) {
+                    setAttrString(a, newPkg)
+                    continue
+                }
+                if (elName == "application" && ns == ANDROID_NS && name == "name") {
+                    if (wrapperApplication != null) setAttrString(a, wrapperApplication)
+                    continue
+                }
+                if (elName == "application" && ns == ANDROID_NS && name == "label") {
+                    if (newLabel != null) setAttrString(a, newLabel)
+                    continue
+                }
+
                 val value = attrString(a) ?: continue
                 val isAndroidAttr = hasAndroidNs && ns == ANDROID_NS
 
-                if (elName == "manifest" && name == "package" && ns == null) {
-                    setAttrString(a, newPkg)
-                } else if (elName == "application" && isAndroidAttr && name == "name") {
-                    if (wrapperApplication != null) setAttrString(a, wrapperApplication)
-                } else if (elName == "application" && isAndroidAttr && name == "label") {
-                    if (newLabel != null) setAttrString(a, newLabel)
-                } else if (name == "authorities" || name == "process" || name == "taskAffinity" ||
+                if (name == "authorities" || name == "process" || name == "taskAffinity" ||
                     name == "targetPackage" || name == "permission" || name == "readPermission" ||
                     name == "writePermission"
                 ) {
