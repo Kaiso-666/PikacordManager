@@ -87,7 +87,9 @@ jobs:
           echo "=== apksigner verify base ===" | tee -a "$S"
           "$BT/apksigner" verify --verbose --print-certs "$BASE_PATCHED" 2>&1 | tee -a "$S" || fail=1
           echo "=== apksigner verify split ===" | tee -a "$S"
-          "$BT/apksigner" verify --verbose --print-certs "$SPLIT_PATCHED" 2>&1 | tee -a "$S" || fail=1
+          # Split manifests carry no <uses-sdk>; tell apksigner to verify like the base (minSdk 24)
+          # instead of defaulting to API 1 and demanding a JAR (v1) signature we intentionally omit.
+          "$BT/apksigner" verify --min-sdk-version 24 --verbose --print-certs "$SPLIT_PATCHED" 2>&1 | tee -a "$S" || fail=1
 
           echo "=== aapt2 dump badging ===" | tee -a "$S"
           "$BT/aapt2" dump badging "$BASE_PATCHED" > "$RUNNER_TEMP/m/badging-base.txt" || fail=1
