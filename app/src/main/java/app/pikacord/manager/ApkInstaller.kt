@@ -10,11 +10,19 @@ import android.os.Build
 import android.provider.Settings
 import java.io.File
 
+/** Events reported by [InstallResultReceiver] for the running PackageInstaller session. */
+sealed interface InstallEvent {
+    /** The system wants the user to confirm; [intent] is the installer activity to launch. */
+    data class NeedConfirm(val intent: Intent) : InstallEvent
+    data object Success : InstallEvent
+    data class Failure(val message: String) : InstallEvent
+}
+
 /** Installs the patched base + split APKs in one PackageInstaller session (no root). */
 object ApkInstaller {
-    /** Set by MainActivity; called on the receiver's thread (post to the main thread yourself). */
+    /** Set by InstallService; invoked on the main thread by InstallResultReceiver. */
     @Volatile
-    var resultListener: ((success: Boolean, message: String) -> Unit)? = null
+    var resultListener: ((InstallEvent) -> Unit)? = null
 
     fun canInstallPackages(context: Context): Boolean =
         context.packageManager.canRequestPackageInstalls()
@@ -69,18 +77,18 @@ class InstallResultReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
         val message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: ""
+        val listener = ApkInstaller.resultListener
         when (status) {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                 val confirm = confirmIntent(intent)
-                if (confirm != null) {
-                    confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    context.startActivity(confirm)
-                } else {
-                    ApkInstaller.resultListener?.invoke(false, "installer returned no confirmation intent")
+                when {
+                    confirm == null -> listener?.invoke(InstallEvent.Failure("installer returned no confirmation intent"))
+                    listener != null -> listener.invoke(InstallEvent.NeedConfirm(confirm))
+                    else -> runCatching { context.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                 }
             }
-            PackageInstaller.STATUS_SUCCESS -> ApkInstaller.resultListener?.invoke(true, "")
-            else -> ApkInstaller.resultListener?.invoke(false, "status $status: $message")
+            PackageInstaller.STATUS_SUCCESS -> listener?.invoke(InstallEvent.Success)
+            else -> listener?.invoke(InstallEvent.Failure("status $status: $message"))
         }
     }
 

@@ -1,13 +1,32 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Pikacord Manager</string>
+    <string name="brand_name">Pikacord</string>
+    <string name="brand_tagline">Discord mod for Android · no root needed</string>
+
     <string name="action_install">Install Pikacord</string>
-    <string name="status_idle">Downloads the pinned official Discord APK, patches it on-device and installs Pikacord next to Discord. No root needed.</string>
-    <string name="status_fetching">Fetching manifest…</string>
-    <string name="status_manifest">Target Discord %1$s (%2$d split parts pinned)</string>
+    <string name="action_working">Installing…</string>
+    <string name="action_confirm_wait">Waiting for confirmation…</string>
+    <string name="action_reinstall">Install again</string>
+    <string name="action_hint">≈235 MB on arm64 · Wi-Fi recommended</string>
+
+    <string name="status_idle">No root, no PC. Tap Install and Pikacord patches itself onto the official Discord app right on your phone.</string>
+    <string name="status_starting">Starting…</string>
+    <string name="status_fetching">Checking the latest Pikacord manifest…</string>
+    <string name="status_manifest">Target: Discord %1$s · %2$d pinned parts</string>
+    <string name="status_installing">Opening the Android installer…</string>
+    <string name="status_confirm">Almost done — confirm the Android install prompt.</string>
+    <string name="status_confirm_notif">Tap to confirm the Pikacord installation</string>
+    <string name="status_installed">Pikacord is installed. Open it from your launcher — Discord stays untouched.</string>
+    <string name="status_installed_notif">Pikacord installed — tap to open the manager</string>
+    <string name="status_error">Couldn\'t finish: %1$s</string>
     <string name="status_need_permission">Allow \"Install unknown apps\" for Pikacord Manager, then tap Install again.</string>
-    <string name="status_installing">Starting the installer session…</string>
-    <string name="status_confirm">Confirm the install prompt to finish.</string>
-    <string name="status_installed">Pikacord installed. Open it from your launcher.</string>
-    <string name="status_error">Error: %1$s</string>
+
+    <string name="howto_title">What happens when you tap Install</string>
+    <string name="howto_1">Downloads the official Discord 358.15 APK parts and checks every file against its pinned SHA-256 hash.</string>
+    <string name="howto_2">Patches the app on your phone — new package, Pikacord loader baked in — then signs it locally.</string>
+    <string name="howto_3">Installs Pikacord as a separate app next to Discord. Discord itself is never modified.</string>
+
+    <string name="notif_channel">Install progress</string>
+    <string name="footer">Pikacord Manager · unofficial, not affiliated with Discord</string>
 </resources>

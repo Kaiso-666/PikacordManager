@@ -1,21 +1,33 @@
 package app.pikacord.manager
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.res.ColorStateList
+import android.os.Build
 import android.os.Bundle
 import android.view.View
 import android.widget.Button
-import android.widget.ProgressBar
 import android.widget.TextView
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.ColorRes
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
-import java.io.File
-import kotlinx.coroutines.CancellationException
+import androidx.lifecycle.repeatOnLifecycle
+import com.google.android.material.progressindicator.LinearProgressIndicator
 import kotlinx.coroutines.launch
 
 class MainActivity : AppCompatActivity() {
     private lateinit var tvStatus: TextView
     private lateinit var btnInstall: Button
-    private lateinit var pbProgress: ProgressBar
-    private var busy = false
+    private lateinit var pbProgress: LinearProgressIndicator
+    private lateinit var dotStatus: View
+
+    private val notificationPermission =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { startInstallService() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -24,60 +36,97 @@ class MainActivity : AppCompatActivity() {
         tvStatus = findViewById(R.id.tv_status)
         btnInstall = findViewById(R.id.btn_install)
         pbProgress = findViewById(R.id.pb_progress)
+        dotStatus = findViewById(R.id.dot_status)
 
         btnInstall.setOnClickListener { startFlow() }
+
+        // State lives in Pipeline + InstallService, so the UI just renders it (also after rotation/return).
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                Pipeline.state.collect { render(it) }
+            }
+        }
     }
 
     private fun startFlow() {
-        if (busy) return
+        val state = Pipeline.state.value
+        if (state is PipelineState.Running || state is PipelineState.AwaitingConfirm) return
         if (!ApkInstaller.canInstallPackages(this)) {
-            setStatus(getString(R.string.status_need_permission))
+            tvStatus.text = getString(R.string.status_need_permission)
             ApkInstaller.openInstallPermissionSettings(this)
             return
         }
-
-        busy = true
-        btnInstall.isEnabled = false
-        pbProgress.progress = 0
-        pbProgress.visibility = View.VISIBLE
-
-        ApkInstaller.resultListener = { ok, msg ->
-            runOnUiThread {
-                if (ok) setStatus(getString(R.string.status_installed))
-                else setStatus(getString(R.string.status_error, msg))
-            }
+        // Ask once on Android 13+ so progress is visible in the notification shade; the work runs either way.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+            return
         }
+        startInstallService()
+    }
 
-        lifecycleScope.launch {
-            try {
-                setStatus(getString(R.string.status_fetching))
-                val manifest = ManifestClient.fetch()
-                setStatus(getString(R.string.status_manifest, manifest.discord.version, manifest.discord.parts.size))
+    private fun startInstallService() {
+        val state = Pipeline.state.value
+        if (state is PipelineState.Running || state is PipelineState.AwaitingConfirm) return
+        Pipeline.set(PipelineState.Running(getString(R.string.status_starting), null))
+        ContextCompat.startForegroundService(
+            this,
+            Intent(this, InstallService::class.java).setAction(InstallService.ACTION_RUN)
+        )
+    }
 
-                val workDir = File(cacheDir, "pikacord-${manifest.discord.versionCode}")
-                val outcome = ApkPatcher(this@MainActivity).prepare(
-                    manifest = manifest,
-                    workDir = workDir,
-                    onStage = { stage -> runOnUiThread { tvStatus.text = stage } },
-                    onProgress = { pct -> runOnUiThread { pbProgress.progress = pct } },
-                )
-
-                setStatus(getString(R.string.status_installing))
-                ApkInstaller.install(this@MainActivity, outcome.apks)
-                setStatus(getString(R.string.status_confirm))
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                setStatus(getString(R.string.status_error, e.message ?: e.javaClass.simpleName))
-            } finally {
-                busy = false
+    private fun render(state: PipelineState) {
+        when (state) {
+            PipelineState.Idle -> {
+                paintDot(R.color.pikacord_yellow)
+                tvStatus.text = getString(R.string.status_idle)
+                btnInstall.text = getString(R.string.action_install)
+                btnInstall.isEnabled = true
+                pbProgress.visibility = View.GONE
+            }
+            is PipelineState.Running -> {
+                paintDot(R.color.pikacord_yellow)
+                tvStatus.text = state.stage
+                btnInstall.text = getString(R.string.action_working)
+                btnInstall.isEnabled = false
+                pbProgress.visibility = View.VISIBLE
+                val pct = state.progress
+                if (pct == null) {
+                    pbProgress.isIndeterminate = true
+                } else {
+                    pbProgress.isIndeterminate = false
+                    pbProgress.setProgressCompat(pct.coerceIn(0, 100), true)
+                }
+            }
+            is PipelineState.AwaitingConfirm -> {
+                paintDot(R.color.pikacord_yellow)
+                tvStatus.text = getString(R.string.status_confirm)
+                btnInstall.text = getString(R.string.action_confirm_wait)
+                btnInstall.isEnabled = false
+                pbProgress.visibility = View.GONE
+                if (Pipeline.consumeConfirmForActivity()) {
+                    runCatching { startActivity(state.confirmIntent) }
+                }
+            }
+            is PipelineState.Installed -> {
+                paintDot(R.color.status_ok)
+                tvStatus.text = state.message
+                btnInstall.text = getString(R.string.action_reinstall)
+                btnInstall.isEnabled = true
+                pbProgress.visibility = View.GONE
+            }
+            is PipelineState.Failed -> {
+                paintDot(R.color.status_err)
+                tvStatus.text = getString(R.string.status_error, state.message)
+                btnInstall.text = getString(R.string.action_install)
                 btnInstall.isEnabled = true
                 pbProgress.visibility = View.GONE
             }
         }
     }
 
-    private fun setStatus(text: String) {
-        tvStatus.text = text
+    private fun paintDot(@ColorRes colorRes: Int) {
+        ViewCompat.setBackgroundTintList(dotStatus, ColorStateList.valueOf(ContextCompat.getColor(this, colorRes)))
     }
 }

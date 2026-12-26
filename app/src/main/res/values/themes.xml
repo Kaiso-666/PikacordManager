@@ -1,8 +1,27 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.PikacordManager" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+    <style name="Theme.PikacordManager" parent="Theme.Material3.Dark.NoActionBar">
         <item name="colorPrimary">@color/pikacord_yellow</item>
-        <item name="colorPrimaryVariant">@color/pikacord_yellow_dark</item>
         <item name="colorOnPrimary">@color/pikacord_ink</item>
+        <item name="colorPrimaryContainer">@color/pikacord_yellow</item>
+        <item name="colorOnPrimaryContainer">@color/pikacord_ink</item>
+        <item name="colorSecondary">@color/pikacord_yellow</item>
+        <item name="colorOnSecondary">@color/pikacord_ink</item>
+        <item name="colorSurface">@color/surface</item>
+        <item name="colorOnSurface">@color/text_primary</item>
+        <item name="colorSurfaceVariant">@color/surface_high</item>
+        <item name="colorOnSurfaceVariant">@color/text_muted</item>
+        <item name="colorOutline">@color/border</item>
+        <item name="colorError">@color/status_err</item>
+        <item name="android:colorBackground">@color/bg</item>
+        <item name="android:windowBackground">@color/bg</item>
+        <item name="android:statusBarColor">@color/bg</item>
+        <item name="android:navigationBarColor">@color/bg</item>
+    </style>
+
+    <!-- Rounded tile for the hero icon. -->
+    <style name="Shape.Hero" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">28dp</item>
     </style>
 </resources>

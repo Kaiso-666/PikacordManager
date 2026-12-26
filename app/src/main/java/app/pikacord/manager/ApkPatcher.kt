@@ -63,7 +63,7 @@ class ApkPatcher(private val context: Context) {
             }
         }
 
-        onStage("Loading signing identity…")
+        onStage("Preparing the signing key…")
         val identity = loadOrCreateIdentity()
 
         // Drop stale patched outputs from earlier runs.
@@ -72,7 +72,7 @@ class ApkPatcher(private val context: Context) {
 
         val outDir = File(workDir, "out")
         outDir.mkdirs()
-        onStage("Patching base APK (manifest, dex hook, align, sign)…")
+        onStage("Patching and signing on-device…")
         val results = DiscordPatchStep(identity).patchAll(
             base = partFiles["base"]!!,
             splits = partNames.drop(1).map { partFiles[it]!! },
@@ -80,7 +80,6 @@ class ApkPatcher(private val context: Context) {
             patch = DiscordPatchStep.ManifestPatch(),
             hbcAsset = hbc,
         )
-        onStage("Patched ${results.size} APK(s)")
         Outcome(results.map { it.output }, d.version)
     }
 
