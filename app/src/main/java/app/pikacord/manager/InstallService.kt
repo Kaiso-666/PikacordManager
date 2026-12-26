@@ -70,6 +70,9 @@ class InstallService : Service() {
             val manifest = ManifestClient.fetch()
             setStage(getString(R.string.status_manifest, manifest.discord.version, manifest.discord.parts.size))
 
+            // Fresh work dir per run: stale downloads/patched APKs from earlier attempts could be
+            // hundreds of MB and the installed-Discord path no longer needs them at all.
+            cacheDir.listFiles { f -> f.name.startsWith("pikacord-") }?.forEach { it.deleteRecursively() }
             val workDir = File(cacheDir, "pikacord-${manifest.discord.versionCode}")
             val outcome = ApkPatcher(this).prepare(
                 manifest = manifest,

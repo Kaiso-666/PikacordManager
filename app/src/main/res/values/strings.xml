@@ -8,12 +8,12 @@
     <string name="action_working">Installing…</string>
     <string name="action_confirm_wait">Waiting for confirmation…</string>
     <string name="action_reinstall">Install again</string>
-    <string name="action_hint">≈235 MB on arm64 · Wi-Fi recommended</string>
+    <string name="action_hint">Patches your installed Discord · no big download</string>
 
-    <string name="status_idle">No root, no PC. Tap Install and Pikacord patches itself onto the official Discord app right on your phone.</string>
+    <string name="status_idle">No root, no PC. Tap Install and Pikacord turns the official Discord app already on your phone into a separate Pikacord app.</string>
     <string name="status_starting">Starting…</string>
     <string name="status_fetching">Checking the latest Pikacord manifest…</string>
-    <string name="status_manifest">Target: Discord %1$s · %2$d pinned parts</string>
+    <string name="status_manifest">Pikacord bundle ready · fallback Discord %1$s (%2$d parts)</string>
     <string name="status_installing">Opening the Android installer…</string>
     <string name="status_confirm">Almost done — confirm the Android install prompt.</string>
     <string name="status_confirm_notif">Tap to confirm the Pikacord installation</string>
@@ -23,8 +23,8 @@
     <string name="status_need_permission">Allow \"Install unknown apps\" for Pikacord Manager, then tap Install again.</string>
 
     <string name="howto_title">What happens when you tap Install</string>
-    <string name="howto_1">Downloads the official Discord 358.15 APK parts and checks every file against its pinned SHA-256 hash.</string>
-    <string name="howto_2">Patches the app on your phone — new package, Pikacord loader baked in — then signs it locally.</string>
+    <string name="howto_1">Reads the official Discord app already installed on your phone (base + all its splits, same version). No Discord installed? It downloads the pinned 358.15 parts and checks their SHA-256 hashes.</string>
+    <string name="howto_2">Patches those files on your phone — new package, Pikacord loader baked in — then signs them locally.</string>
     <string name="howto_3">Installs Pikacord as a separate app next to Discord. Discord itself is never modified.</string>
 
     <string name="notif_channel">Install progress</string>

@@ -1,12 +1,13 @@
 # Pikacord Manager
 
 Non-root installer for [Pikacord](https://github.com/Kaiso-666/Pikacord), a Discord Android client mod.
-Users download this app from Releases, tap **Install Pikacord**, and the manager downloads the pinned
-official Discord APK, patches it on-device (package rename, Pikacord loader, label/icon — later
-milestones), signs it and installs it next to the official Discord app.
+Users download this app from Releases, tap **Install Pikacord**, and the manager reads the official
+Discord APK already installed on the phone (base + all splits), patches it on-device (package rename,
+Pikacord loader, label/icon), signs it with a local key and installs it next to the official Discord app.
+If Discord is not installed (or its build cannot be patched), it downloads the pinned Discord 358.15 parts
+from `pikacord-manifest.json` on the Pikacord `builds` branch and verifies their SHA-256 instead.
 
-The manager never bundles or redistributes Discord's APK; it fetches the pinned version at runtime
-and verifies its SHA-256 against `pikacord-manifest.json` from the Pikacord `builds` branch.
+The manager never bundles or redistributes Discord's APK; the on-device path keeps everything local.
 
 ## Download
 
@@ -14,8 +15,9 @@ and verifies its SHA-256 against `pikacord-manifest.json` from the Pikacord `bui
 (latest GitHub Release; stable URL).
 
 1. Install the APK; allow "Install unknown apps" for Pikacord Manager when prompted.
-2. Tap **Install Pikacord** — it downloads the pinned Discord 358.15 parts + Pikacord bundle
-   (~235 MB on arm64), patches/signs them on-device and opens the system installer prompt.
+2. Tap **Install Pikacord** — it takes the installed Discord app's parts (base + every split, exact
+   version your phone runs) + the Pikacord bundle, patches/signs them on-device and opens the system
+   installer prompt. No big download unless Discord is missing (then it fetches the pinned 358.15 parts).
 3. Confirm. Pikacord installs as `app.pikacord` next to the untouched official Discord app.
 
 Release APKs are signed with the Pikacord Manager release key (certificate SHA-256
@@ -32,22 +34,26 @@ Releases are cut by pushing a `v*` tag or running the `Release` workflow
 - UI (Material 3 dark, electric-yellow brand): hero tile + tagline, status card with state dot and
   linear progress, big Install button, size hint, "What happens when you tap Install" card, footer.
 - `InstallService` -> `ApkPatcher.prepare()` -> `ApkInstaller.install()`:
-  1. Fetch `pikacord-manifest.json` (schema 1) from the Pikacord `builds` branch.
-  2. Pick the ABI split from `Build.SUPPORTED_ABIS` (`arm64_v8a`, `armeabi_v7a`, `x86`, `x86_64`).
-  3. Download `base`, `config.en`, `config.xxhdpi`, the ABI split and `pikacord.hbc` from the pinned
-     tracker path (`<tracker>/<path>/<part>`, no extension) and verify size + SHA-256 of every file.
+  1. Fetch `pikacord-manifest.json` (schema 1) from the Pikacord `builds` branch and the `pikacord.hbc`
+     bundle (size + SHA-256 verified).
+  2. Prefer the installed official Discord app (`InstalledDiscord.find`: `com.discord` base +
+     `splitSourceDirs`, via `<queries>` package visibility; APKs are world-readable in `/data/app`) and
+     patch those files — exact device build, all splits, zero big downloads.
+  3. Fallback only: pick the ABI split from `Build.SUPPORTED_ABIS`, download `base`, `config.en`,
+     `config.xxhdpi`, the ABI split from the pinned tracker path and verify size + SHA-256 of every file.
   4. Load or create the PKCS12 signing identity (`filesDir/signing.p12`, password in private prefs).
   5. `DiscordPatchStep.patchAll(base, splits, outDir, ManifestPatch(), hbcAsset = pikacord.hbc)`:
      manifest rename on all parts, HBC asset + dex loader hook on base, streaming rebuild + 16 KiB
      align, apksig v2+v3 signature.
-  6. `PackageInstaller` session (`MODE_FULL_INSTALL`) with base + 3 splits; `InstallResultReceiver`
-     reports `NeedConfirm` / `Success` / `Failure` to the service. The confirm intent opens directly
-     when the app is in front; otherwise the foreground notification doubles as the confirm prompt
-     (tap it to show the system dialog). Success/failure ends in a notification.
+  6. `PackageInstaller` session (`MODE_FULL_INSTALL`) with the patched base + all patched splits;
+     `InstallResultReceiver` reports `NeedConfirm` / `Success` / `Failure` to the service. The confirm
+     intent opens directly when the app is in front; otherwise the foreground notification doubles as
+     the confirm prompt (tap it to show the system dialog). Success/failure ends in a notification.
 - `REQUEST_INSTALL_PACKAGES` is declared; the app sends the user to "Install unknown apps" settings
   if the permission is not granted.
-- Only `config.en` and `config.xxhdpi` are installed as config splits for now (English UI; xxhdpi
-  resources, scaled on other densities). Other languages/densities are a follow-up.
+- The installed-Discord path keeps every split the phone has (all languages, densities, ABI/features),
+  so Pikacord matches stock Discord exactly; the pinned-download fallback still ships base +
+  `config.en` + `config.xxhdpi` + the ABI split only.
 - Known build note: `SignerConfig.Builder` (apksig) triggers one Java deprecation warning; harmless.
 
 ## Status — `:apkio` module (offline CI only, verified in Actions)

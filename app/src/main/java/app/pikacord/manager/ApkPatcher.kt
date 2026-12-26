@@ -10,8 +10,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * On-device pipeline: fetch pinned Discord splits + Pikacord HBC (sha256/size checked), then
- * rewrite the manifest, inject the HBC asset + dex loader hook, rebuild/align and sign (v2+v3).
+ * On-device pipeline: patch the Discord APKs into Pikacord (manifest rename, HBC asset + dex
+ * loader hook, rebuild/align, v2+v3 sign). Source of the Discord parts is the official app
+ * already installed on the phone (exact device-compatible build, all splits); only if that is
+ * absent or cannot be patched do we download the manifest's pinned Discord parts instead.
+ * The Pikacord HBC always comes from the manifest (sha256/size checked).
  * Everything heavy runs on [Dispatchers.IO]; memory stays flat because ZipRebuilder streams.
  */
 class ApkPatcher(private val context: Context) {
@@ -25,8 +28,23 @@ class ApkPatcher(private val context: Context) {
         onProgress: (Int) -> Unit = {},
     ): Outcome = withContext(Dispatchers.IO) {
         workDir.mkdirs()
-        val d = manifest.discord
 
+        val hbc = fetchHbc(manifest, workDir, onStage)
+
+        val installed = InstalledDiscord.find(context)
+        if (installed != null) {
+            onStage("Using your installed Discord ${installed.versionName} (${installed.splits.size + 1} parts)…")
+            val attempt = runCatching {
+                patchParts(installed.base, installed.splits, hbc, workDir)
+            }
+            if (attempt.isSuccess) {
+                return@withContext Outcome(attempt.getOrThrow(), installed.versionName)
+            }
+            val why = attempt.exceptionOrNull()?.message ?: "unknown error"
+            onStage("Installed Discord ${installed.versionName} can't be patched ($why) — using pinned ${manifest.discord.version}…")
+        }
+
+        val d = manifest.discord
         val abiKey = abiCandidates().firstOrNull { d.parts.containsKey(it) }
             ?: throw IllegalStateException("manifest has no ABI split for ${Build.SUPPORTED_ABIS.joinToString()}")
         val partNames = listOf("base", "config.en", "config.xxhdpi", abiKey)
@@ -51,6 +69,16 @@ class ApkPatcher(private val context: Context) {
             partFiles[part] = dest
         }
 
+        val results = patchParts(
+            base = partFiles["base"]!!,
+            splits = partNames.drop(1).map { partFiles[it]!! },
+            hbc = hbc,
+            workDir = workDir,
+        )
+        Outcome(results, d.version)
+    }
+
+    private suspend fun fetchHbc(manifest: PikacordManifest, workDir: File, onStage: (String) -> Unit): File {
         val hbc = File(workDir, "pikacord.hbc")
         val hb = manifest.hbc
         if (!isValid(hbc, hb.size, hb.sha256)) {
@@ -62,25 +90,22 @@ class ApkPatcher(private val context: Context) {
                 throw IllegalStateException("pikacord.hbc failed the SHA-256/size check")
             }
         }
+        return hbc
+    }
 
-        onStage("Preparing the signing key…")
+    /** Runs signing identity load + patch/sign; returns the patched APKs (base first). */
+    private fun patchParts(base: File, splits: List<File>, hbc: File, workDir: File): List<File> {
         val identity = loadOrCreateIdentity()
-
-        // Drop stale patched outputs from earlier runs.
-        workDir.listFiles { f -> f.name.endsWith("-patched.apk") || f.name.endsWith("-rebuilt.apk") }
-            ?.forEach { it.delete() }
-
         val outDir = File(workDir, "out")
+        if (outDir.exists()) outDir.deleteRecursively()
         outDir.mkdirs()
-        onStage("Patching and signing on-device…")
-        val results = DiscordPatchStep(identity).patchAll(
-            base = partFiles["base"]!!,
-            splits = partNames.drop(1).map { partFiles[it]!! },
+        return DiscordPatchStep(identity).patchAll(
+            base = base,
+            splits = splits,
             outDir = outDir,
             patch = DiscordPatchStep.ManifestPatch(),
             hbcAsset = hbc,
-        )
-        Outcome(results.map { it.output }, d.version)
+        ).map { it.output }
     }
 
     private fun abiCandidates(): List<String> = Build.SUPPORTED_ABIS.mapNotNull {

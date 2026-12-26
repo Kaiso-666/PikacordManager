@@ -8,6 +8,11 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
+    <!-- Package visibility (API 30+): lets us read com.discord's APK paths and patch the installed app. -->
+    <queries>
+        <package android:name="com.discord" />
+    </queries>
+
     <application
         android:allowBackup="true"
         android:largeHeap="true"

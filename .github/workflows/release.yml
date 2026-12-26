@@ -122,15 +122,18 @@ jobs:
 
           How to use:
           1. Install the APK. When asked, allow "Install unknown apps" for Pikacord Manager.
-          2. Tap **Install Pikacord**. The manager downloads the pinned official Discord APK parts
-             (base + config.en + config.xxhdpi + your ABI split + the Pikacord bundle; ~235 MB on arm64),
-             patches them on-device, signs them and shows the system install prompt.
+          2. Tap **Install Pikacord**. The manager reads the official Discord app already installed on
+             your phone (base + every installed split — the exact build your device runs), adds the
+             Pikacord bundle, patches the files on-device, signs them and shows the system install prompt.
+             If Discord is not installed (or that build cannot be patched), it downloads the pinned
+             358.15 parts instead (base + config.en + config.xxhdpi + ABI split, ~235 MB on arm64).
           3. Confirm the prompt. Pikacord installs next to Discord as \`app.pikacord\` (Discord itself is untouched).
 
           Notes:
-          - Never distributes Discord's APK: every download is checked against SHA-256 hashes pinned in the Pikacord manifest.
+          - Never distributes Discord's APK: the installed-app path copies nothing off the device, and the
+            fallback download is checked against SHA-256 hashes pinned in the Pikacord manifest.
           - APK size: ${SIZE} bytes. Signer certificate SHA-256: \`4d283586f200ee59f797feff9f33a3dac7752b9fedd9a8ae372f9a73ed7bf530\`.
-          - Target: Discord 358.15 Stable (versionCode 358015). Pikacord is an unofficial mod, not affiliated with Discord.
+          - Target: the installed Discord build (358.15 pinned fallback). Pikacord is an unofficial mod, not affiliated with Discord.
           NOTES
           if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$TAG" pikacord-manager.apk -R "$GITHUB_REPOSITORY" --clobber
