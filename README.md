@@ -11,6 +11,8 @@ from `pikacord-manifest.json` on the Pikacord `builds` branch and verifies their
 
 The manager never bundles or redistributes Discord's APK; the on-device path keeps everything local.
 
+Support server: [discord.gg/JbJjgkMjEF](https://discord.gg/JbJjgkMjEF) · Site: [kaiso-666.github.io/Pikacord](https://kaiso-666.github.io/Pikacord/)
+
 ## Download
 
 [**Download pikacord-manager.apk**](https://github.com/Kaiso-666/PikacordManager/releases/latest/download/pikacord-manager.apk)
