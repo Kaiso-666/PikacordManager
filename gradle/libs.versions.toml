@@ -1,0 +1,17 @@
+
+[versions]
+kotlin = "2.0.21"
+agp = "8.7.3"
+minSdk = 28
+compileSdk = 35
+targetSdk = 34
+
+[libraries]
+androidx.appcompat = "1.7.0"
+androidx.material = "1.11.0"
+androidx.lifecycle = "2.8.0"
+kotlinx-coroutines = "1.9.8"
+
+[plugins]
+android = "com.android.application"
+kotlin = "org.jetbrains.kotlin.android"

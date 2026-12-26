@@ -1,0 +1,45 @@
+name: Build Pikacord Manager
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          api-level: 35
+          ndk-level: 25
+
+      - name: Set up Gradle
+        uses: gradle/actions-setup-gradle@v4
+        with:
+          gradle-version: 8.9
+
+      - name: Grant permissions for emulator (if needed)
+        run: sudo chmod 666 /dev/bus/usb/001/001 2>/dev/null || true
+
+      - name: Assemble debug APK
+        run: gradle assembleDebug --no-daemon
+
+      - name: Upload debug APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: pikacord-manager-debug
+          path: app/build/outputs/apk/debug/*.apk
