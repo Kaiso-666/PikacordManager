@@ -1,7 +1,6 @@
 package app.pikacord.apkio
 
 import app.pikacord.axml.AxmlEditor
-import app.pikacord.apkio.LoaderPatch
 import java.io.File
 
 /**
@@ -84,7 +83,8 @@ class DiscordPatchStep(private val identity: SigningIdentity) {
         outDir: File,
         patch: ManifestPatch = ManifestPatch(),
         hbcAsset: File? = null,
-    ): List<PatchResult> = (listOf(base) + splits).map { patch(it, outDir, patch, hbcAsset = hbcAsset) }
+    ): List<PatchResult> = listOf(patch(base, outDir, patch, hbcAsset)) +
+        splits.map { patch(it, outDir, patch) } // HBC asset + hook go into base only
 
     private fun countEntries(apk: File): Int {
         var n = 0

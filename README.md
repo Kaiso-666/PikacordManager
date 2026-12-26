@@ -25,16 +25,18 @@ and verifies its SHA-256 against `pikacord-manifest.json` from the Pikacord `bui
 
 ## Status — loader hook (dex patch)
 
-- Dex patch: ReactInstance static asset accessor → loads `assets://pikacord.hbc` before Discord's bundle.
-  The target is the `Lcom/facebook/react/runtime/ReactInstance;` static method
-  `loadJSBundleFromAssets(Landroid/content/res/AssetManager;Ljava/lang/String;)V` accessor
-  (originally named `a` by R8, located by descriptor `(LReactInstance;LAssetManager;LString;)V`).
-  The hook body replaces the accessor with: first `const-string v0, "assets://pikacord.hbc"` then
-  `invoke-direct {v1, v2, v0} loadJSBundleFromAssets` (Discord's bundle), then
-  `invoke-direct {v1, v2, v3} loadJSBundleFromAssets` (fallback), then `return-void`.
-  The HBC asset (`assets/pikacord.hbc`, compiled Hermes bytecode, version 98 for Discord 358.15)
-  is injected into the base APK by `LoaderPatch.patchDexEntries()` using dexlib2 `org.jf.dexlib2:dexlib2:2.5.2`.
-- HBC compiled by Pikacord CI, version 98 for Discord 358.15.
+- `LoaderPatch` (dexlib2 `org.smali:dexlib2:2.5.2`) locates the static accessor on
+  `Lcom/facebook/react/runtime/ReactInstance;` with descriptor
+  `(Lcom/facebook/react/runtime/ReactInstance;Landroid/content/res/AssetManager;Ljava/lang/String;)V`
+  (in Discord 358.15 it lives in `classes3.dex` and is named `a`) and verifies that its body
+  `invoke-direct`s `loadJSBundleFromAssets`.
+- The accessor body is replaced with: `const-string v0, "assets://pikacord.hbc"`,
+  `invoke-direct {v1, v2, v0}` `loadJSBundleFromAssets` (our bundle),
+  `invoke-direct {v1, v2, v3}` `loadJSBundleFromAssets` (Discord's original asset), `return-void`.
+  Our Hermes bytecode therefore runs in Discord's JS runtime right before `index.android.bundle`.
+- `DiscordPatchStep.patch(..., hbcAsset = file)` adds `assets/pikacord.hbc` to the base APK and
+  applies the dex patch; splits are manifest-renamed only. CI test asserts the asset bytes and
+  disassembles the patched method with dexlib2; `dexdump -d` re-checks the dex in the workflow.
 
 ## Build
 

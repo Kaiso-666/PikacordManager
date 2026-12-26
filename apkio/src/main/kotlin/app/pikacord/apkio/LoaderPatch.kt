@@ -1,173 +1,168 @@
 package app.pikacord.apkio
 
-import java.io.File
-import java.nio.file.Files
 import org.jf.dexlib2.DexFileFactory
 import org.jf.dexlib2.Opcodes
-import org.jf.dexlib2.immutable.ImmutableMethod
-import org.jf.dexlib2.immutable.MutableMethodImplementation
+import org.jf.dexlib2.builder.MutableMethodImplementation
+import org.jf.dexlib2.builder.instruction.BuilderInstruction10x
+import org.jf.dexlib2.builder.instruction.BuilderInstruction21c
+import org.jf.dexlib2.builder.instruction.BuilderInstruction35c
 import org.jf.dexlib2.iface.Method
-import org.jf.dexlib2.writer.builder.DexRewriter
-import org.jf.dexlib2.writer.builder.Rewriter
+import org.jf.dexlib2.iface.instruction.ReferenceInstruction
+import org.jf.dexlib2.iface.reference.MethodReference
+import org.jf.dexlib2.immutable.ImmutableMethod
+import org.jf.dexlib2.immutable.reference.ImmutableMethodReference
+import org.jf.dexlib2.immutable.reference.ImmutableStringReference
+import org.jf.dexlib2.rewriter.DexRewriter
+import org.jf.dexlib2.rewriter.MethodRewriter
+import org.jf.dexlib2.rewriter.Rewriter
+import org.jf.dexlib2.rewriter.RewriterModule
+import org.jf.dexlib2.rewriter.Rewriters
+import org.jf.dexlib2.Opcode
+import java.io.File
+import java.nio.charset.StandardCharsets
+import java.util.zip.ZipFile
 
-/**
- * Exception thrown by [LoaderPatch] when DEX patching cannot be performed.
- */
 class LoaderPatchException(message: String) : Exception(message)
 
+/**
+ * Loader hook for Discord's bridgeless React Native (verified on 358.15):
+ * `ReactInstance` holds private native `loadJSBundleFromAssets(AssetManager, String)` and a
+ * static synthetic accessor `(ReactInstance, AssetManager, String)V` that forwards to it. The
+ * accessor is replaced with: load `assets://pikacord.hbc` first, then load the original asset.
+ * Our HBC runs in the same Hermes runtime, before Discord's bundle evaluates, so the bundle's
+ * entry contract (hooking `__r`/`__d` setters) applies.
+ */
 object LoaderPatch {
-    /** Name of the HBC asset that will be injected into the base APK. */
     const val HBC_ASSET_NAME = "pikacord.hbc"
-    /** Path inside the APK where the HBC asset is placed. */
     const val HBC_ASSET_PATH = "assets/pikacord.hbc"
-    /** URL-form descriptor used in the patched instruction. */
     const val HBC_ASSET_URL = "assets://pikacord.hbc"
 
-    /** Patch the classes*.dex entries in the given APK, replacing the ReactInstance
-     *  static accessor body to pre-load the HBC asset before Discord's bundle.
-     *  Returns a map of entryName -> patched dex bytes.
-     *  Throws [LoaderPatchException] if ReactInstance is not found or patching fails.
+    private const val REACT_INSTANCE = "Lcom/facebook/react/runtime/ReactInstance;"
+    private const val LOAD_ASSETS = "loadJSBundleFromAssets"
+    private const val ASSET_MANAGER = "Landroid/content/res/AssetManager;"
+    private const val STRING = "Ljava/lang/String;"
+    private const val ACC_STATIC = 0x8
+    private var opcodesCache: Opcodes? = null
+    private val opcodes: Opcodes
+        get() = opcodesCache ?: Opcodes.forApi(35).also { opcodesCache = it }
+
+    /**
+     * Returns `entryName -> patched dex bytes` for the classes*.dex entry containing the hook
+     * target. Throws [LoaderPatchException] when the target cannot be located or patched.
      */
     fun patchDexEntries(apk: File): Map<String, ByteArray> {
-        val result = mutableMapOf<String, ByteArray>()
+        val result = LinkedHashMap<String, ByteArray>()
+        val tmpDir = File(System.getProperty("java.io.tmpdir") ?: ".", "pikacord-loader").apply { mkdirs() }
+        ZipFile(apk).use { zf ->
+            val dexNames = zf.entries().asSequence().map { it.name }
+                .filter { it.startsWith("classes") && it.endsWith(".dex") }.toList()
+            for (name in dexNames) {
+                var bytes: ByteArray? = zf.getInputStream(zf.getEntry(name)).use { it.readBytes() }
+                if (!containsAscii(bytes!!, REACT_INSTANCE)) continue
+                val patched = patchDex(name, bytes!!, tmpDir)
+                if (patched != null) result[name] = patched
+                bytes = null
+            }
+        }
+        if (result.isEmpty()) throw LoaderPatchException(
+            "loader hook target not found: no classes*.dex has a static $REACT_INSTANCE accessor ($REACT_INSTANCE, $ASSET_MANAGER, $STRING)V"
+        )
+        return result
+    }
 
-        // Collect all classes*.dex entries from the APK central directory in zip order
-        val dexEntries = mutableListOf<Pair<String, ByteArray>>()
-        apk.readBytes().use { data ->
-            val eocdIdx = findEocdIdx(data)
-            if (eocdIdx < 0) throw LoaderPatchException("EOCD not found in APK")
-            var p = eocdIdx + 22
-            val end = p + u32(data, eocdIdx + 12)
-            while (p + 18 <= end) {
-                val sig = u32(data, p)
-                if (sig == 0x05014b50) { // central directory entry signature
-                    val entryOffset = p
-                    if (entryOffset + 30 <= data.size) {
-                        val nameLen = u16(data, entryOffset + 28)
-                        if (entryOffset + 46 + nameLen <= data.size) {
-                            val name = String(data.copyOfRange(entryOffset + 46, entryOffset + 46 + nameLen), java.nio.charset.StandardCharsets.UTF_8)
-                            if (name.startsWith("classes") && name.endsWith(".dex")) {
-                                val csize = u32(data, entryOffset + 20)
-                                val dataStartOff = u32(data, entryOffset + 42)
-                                if (dataStartOff >= 0 && dataStartOff + csize <= data.size.toLong()) {
-                                    val dataStart = dataStartOff.coerceAtMost(data.size - csize.toInt())
-                                    if (dataStart >= 0 && dataStart + csize <= data.size) {
-                                        val raw = data.copyOfRange(dataStart, dataStart + csize)
-                                        dexEntries.add(Pair(name, raw))
-                                    }
-                                }
-                            }
+    private fun patchDex(name: String, bytes: ByteArray, tmpDir: File): ByteArray? {
+        val inFile = File.createTempFile("in-", ".dex", tmpDir)
+        val outFile = File.createTempFile("out-", ".dex", tmpDir)
+        try {
+            inFile.writeBytes(bytes)
+            val dex = DexFileFactory.loadDexFile(inFile, opcodes)
+            val cls = dex.classes.firstOrNull { it.definingClass == REACT_INSTANCE } ?: return null
+            val targets = cls.methods.filter { isTarget(it) }
+            if (targets.isEmpty()) return null
+            if (targets.size > 1) throw LoaderPatchException("$name: ${targets.size} hook accessors found, expected 1")
+            val target = targets[0]
+            if (!forwardsToNativeLoad(target)) throw LoaderPatchException(
+                "$name: ${target.name} does not invoke-direct $LOAD_ASSETS; refusing to patch"
+            )
+            val targetSig = target.parameterTypes.map { it.toString() }
+
+            val module = object : RewriterModule() {
+                override fun getMethodRewriter(rewriters: Rewriters): Rewriter<Method> = object : Rewriter<Method> {
+                    override fun rewrite(value: Method): Method {
+                        val hit = value.definingClass == REACT_INSTANCE &&
+                            value.name == target.name &&
+                            (value.accessFlags and ACC_STATIC) != 0 &&
+                            value.returnType == "V" &&
+                            value.parameterTypes.map { it.toString() } == targetSig
+                        return if (hit) {
+                            ImmutableMethod(
+                                value.definingClass, value.name, value.parameters, value.returnType,
+                                value.accessFlags, value.annotations, value.hiddenApiRestrictions, hookImpl(),
+                            )
+                        } else {
+                            MethodRewriter(rewriters).rewrite(value)
                         }
                     }
                 }
-                p += 46
             }
+            val newDex = DexRewriter(module).dexFileRewriter.rewrite(dex)
+            DexFileFactory.writeDexFile(outFile.absolutePath, newDex)
+            return outFile.readBytes()
+        } finally {
+            inFile.delete()
+            outFile.delete()
         }
-
-        if (dexEntries.isEmpty()) {
-            throw LoaderPatchException("ReactInstance not found: no classes*.dex entries in APK")
-        }
-
-        val targetClassDesc = "Lcom/facebook/react/runtime/ReactInstance;"
-        val targetMethodName = "loadJSBundleFromAssets"
-
-        var foundReactInstance = false
-
-        for ((entryName, dexBytes) in dexEntries) {
-            // Write dex bytes to a temp file and load with dexlib2
-            val tmpDir = java.io.File(System.getProperty("java.io.tmpdir"))
-            val tmpDexFile = java.io.File(tmpDir, "${System.currentTimeMillis()}-${entryName.replace("/", "_").replace(".", "_")}.dex")
-            tmpDexFile.parentFile.mkdirs()
-            Files.write(tmpDexFile.toPath(), dexBytes)
-
-            try {
-                val file = DexFileFactory.loadDexFile(tmpDexFile, Opcodes.forApi(35))
-
-                // Find the ReactInstance class
-                val reactClass = file.classes.find { it.definingClass == targetClassDesc }
-                if (reactClass == null) continue
-                foundReactInstance = true
-
-                // Find the static method with exactly 3 params: AssetManager, String, and return V
-                val exactTargetMethods = reactClass.methods.filter { method ->
-                    method.isStatic && method.returnType == "V" &&
-                        method.parameters.size == 3 &&
-                        method.parameters[0].type == "Landroid/content/res/AssetManager;" &&
-                        method.parameters[1].type == "Ljava/lang/String;" &&
-                        method.parameters[2].type == "Ljava/lang/String;" &&
-                        method.name == targetMethodName
-                }
-
-                if (exactTargetMethods.isEmpty()) {
-                    continue // try next dex
-                }
-                if (exactTargetMethods.size > 1) {
-                    throw LoaderPatchException("Found ${exactTargetMethods.size} target methods in ${entryName}; expected exactly 1")
-                }
-
-                val originalMethod = exactTargetMethods[0]
-
-                // Verify the original implementation calls loadJSBundleFromAssets via INVOKE_DIRECT
-                val origImpl = originalMethod.implementation
-                if (origImpl == null) {
-                    throw LoaderPatchException("Method ${originalMethod.name} has no implementation in ${entryName}")
-                }
-                if (!doesCallLoadJSBundleFromAssets(origImpl)) {
-                    throw LoaderPatchException("Method ${originalMethod.name} in ${entryName} does not call loadJSBundleFromAssets via INVOKE_DIRECT; cannot safely patch")
-                }
-
-                // Use DexRewriter to rewrite the method in the DEX file
-                val rewriter = DexRewriter(object : Rewriter() {
-                    override fun rewriteMethod(method: Method): Method =
-                        if (method.definingClass == targetClassDesc &&
-                            method.name == originalMethod.name &&
-                            method.parameters.size == 3 &&
-                            method.returnType == "V") {
-                            // Construct ImmutableMethod with MutableMethodImplementation(4)
-                            val mi = MutableMethodImplementation(4)
-                            ImmutableMethod(
-                                method.definingClass,
-                                method.name,
-                                method.parameters,
-                                method.returnType,
-                                method.accessFlags,
-                                method.annotations,
-                                method.hiddenApiRestrictions,
-                                mi
-                            )
-                        } else super.rewriteMethod(method)
-                })
-
-                val newFile = DexFileFactory.loadDexFile(tmpDexFile, Opcodes.forApi(35))
-                val newDex = rewriter.getDexFile(newFile)
-
-                // Write the patched DEX to a temp file and read back the bytes
-                val outDexFile = java.io.File(tmpDexFile.parentFile, "${entryName.replace(".dex", "")}-patched.dex")
-                DexFileFactory.writeDexFile(outDexFile, newDex)
-                outDexFile.readBytes().also { patchedBytes ->
-                    result[entryName] = patchedBytes
-                }
-
-            } finally {
-                tmpDexFile.delete()
-            }
-        }
-
-        if (!foundReactInstance) {
-            throw LoaderPatchException("ReactInstance not found")
-        }
-
-        return result.toMap()
     }
 
-    /** Check if the method implementation calls loadJSBundleFromAssets via INVOKE_DIRECT. */
-    private fun doesCallLoadJSBundleFromAssets(impl: Any): Boolean {
-        return when (impl) {
-            is org.jf.dexlib2.base.reference.BaseMethodReference -> {
-                val desc = impl.toString()
-                desc.contains("loadJSBundleFromAssets") && desc.contains("INVOKE_DIRECT")
-            }
-            else -> false
+    /** Static, returns void, params exactly (ReactInstance, AssetManager, String). */
+    private fun isTarget(m: Method): Boolean =
+        m.definingClass == REACT_INSTANCE &&
+            (m.accessFlags and ACC_STATIC) != 0 &&
+            m.name != "<clinit>" &&
+            m.returnType == "V" &&
+            m.parameterTypes.size == 3 &&
+            m.parameterTypes[0].toString() == REACT_INSTANCE &&
+            m.parameterTypes[1].toString() == ASSET_MANAGER &&
+            m.parameterTypes[2].toString() == STRING
+
+    private fun forwardsToNativeLoad(m: Method): Boolean {
+        val impl = m.implementation ?: return false
+        for (ins in impl.instructions) {
+            if (ins.opcode != Opcode.INVOKE_DIRECT || ins !is ReferenceInstruction) continue
+            val ref = ins.reference
+            if (ref is MethodReference && ref.definingClass == REACT_INSTANCE && ref.name == LOAD_ASSETS &&
+                ref.parameterTypes.size == 2 && ref.parameterTypes[0].toString() == ASSET_MANAGER &&
+                ref.parameterTypes[1].toString() == STRING
+            ) return true
         }
+        return false
+    }
+
+    /**
+     * 4 registers, 3 ins (v1=ReactInstance, v2=AssetManager, v3=String), v0 scratch:
+     *   const-string v0, HBC_ASSET_URL
+     *   invoke-direct {v1, v2, v0}, ReactInstance->loadJSBundleFromAssets(AssetManager, String)V
+     *   invoke-direct {v1, v2, v3}, ReactInstance->loadJSBundleFromAssets(AssetManager, String)V
+     *   return-void
+     */
+    private fun hookImpl(): MutableMethodImplementation {
+        val loadRef = ImmutableMethodReference(REACT_INSTANCE, LOAD_ASSETS, listOf(ASSET_MANAGER, STRING), "V")
+        val impl = MutableMethodImplementation(4)
+        impl.addInstruction(BuilderInstruction21c(Opcode.CONST_STRING, 0, ImmutableStringReference(HBC_ASSET_URL)))
+        impl.addInstruction(BuilderInstruction35c(Opcode.INVOKE_DIRECT, 3, 1, 2, 0, 0, 0, loadRef))
+        impl.addInstruction(BuilderInstruction35c(Opcode.INVOKE_DIRECT, 3, 1, 2, 3, 0, 0, loadRef))
+        impl.addInstruction(BuilderInstruction10x(Opcode.RETURN_VOID))
+        return impl
+    }
+
+    private fun containsAscii(haystack: ByteArray, needle: String): Boolean {
+        val n = needle.toByteArray(StandardCharsets.US_ASCII)
+        if (n.isEmpty() || haystack.size < n.size) return false
+        outer@ for (i in 0..haystack.size - n.size) {
+            if (haystack[i] != n[0]) continue
+            for (j in 1 until n.size) if (haystack[i + j] != n[j]) continue@outer
+            return true
+        }
+        return false
     }
 }
