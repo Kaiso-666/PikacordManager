@@ -11,6 +11,7 @@ dependencies {
     implementation(libs.bcpkix.jdk18on)
     implementation(libs.bcprov.jdk18on)
     implementation(libs.apksig)
+    implementation(libs.dexlib2)
     testImplementation(libs.junit)
 }
 

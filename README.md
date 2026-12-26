@@ -23,6 +23,19 @@ and verifies its SHA-256 against `pikacord-manifest.json` from the Pikacord `bui
   (package `app.pikacord`, label `Pikacord`, split id kept) and `zipalign -c -P 16`.
 - On-device wiring (the Android manager calling `:axml` + `:apkio`) comes with milestone 3.
 
+## Status — loader hook (dex patch)
+
+- Dex patch: ReactInstance static asset accessor → loads `assets://pikacord.hbc` before Discord's bundle.
+  The target is the `Lcom/facebook/react/runtime/ReactInstance;` static method
+  `loadJSBundleFromAssets(Landroid/content/res/AssetManager;Ljava/lang/String;)V` accessor
+  (originally named `a` by R8, located by descriptor `(LReactInstance;LAssetManager;LString;)V`).
+  The hook body replaces the accessor with: first `const-string v0, "assets://pikacord.hbc"` then
+  `invoke-direct {v1, v2, v0} loadJSBundleFromAssets` (Discord's bundle), then
+  `invoke-direct {v1, v2, v3} loadJSBundleFromAssets` (fallback), then `return-void`.
+  The HBC asset (`assets/pikacord.hbc`, compiled Hermes bytecode, version 98 for Discord 358.15)
+  is injected into the base APK by `LoaderPatch.patchDexEntries()` using dexlib2 `org.jf.dexlib2:dexlib2:2.5.2`.
+- HBC compiled by Pikacord CI, version 98 for Discord 358.15.
+
 ## Build
 
 Nothing needs to be installed locally — GitHub Actions builds it (`.github/workflows/build.yml`):

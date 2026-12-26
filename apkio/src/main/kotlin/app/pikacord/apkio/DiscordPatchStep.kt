@@ -1,6 +1,7 @@
 package app.pikacord.apkio
 
 import app.pikacord.axml.AxmlEditor
+import app.pikacord.apkio.LoaderPatch
 import java.io.File
 
 /**
@@ -24,9 +25,11 @@ class DiscordPatchStep(private val identity: SigningIdentity) {
         val newPackage: String,
         val entriesBefore: Int,
         val entriesAfter: Int,
+        /** Set to true when the HBC loader hook was applied. */
+        val hookPatched: Boolean = false,
     )
 
-    fun patch(apk: File, outDir: File, patch: ManifestPatch = ManifestPatch()): PatchResult {
+    fun patch(apk: File, outDir: File, patch: ManifestPatch = ManifestPatch(), hbcAsset: File? = null): PatchResult {
         outDir.mkdirs()
 
         val manifestBytes = readManifest(apk)
@@ -42,8 +45,18 @@ class DiscordPatchStep(private val identity: SigningIdentity) {
         )
 
         val rebuilt = File(outDir, "${apk.nameWithoutExtension}-rebuilt.apk")
+        val replacements = mutableMapOf<String, ByteArray>()
+        // Add manifest replacement
+        replacements[MANIFEST_ENTRY] = editor.toByteArray()
+        // Add HBC asset replacement if provided
+        if (hbcAsset != null) {
+            replacements[LoaderPatch.HBC_ASSET_PATH] = hbcAsset.readBytes()
+            // Add patched dex entries (classes*.dex -> patched bytes)
+            val patchedDex = LoaderPatch.patchDexEntries(apk)
+            replacements.putAll(patchedDex)
+        }
         val zipOpts = ZipRebuilder.Options(
-            replacements = mapOf(MANIFEST_ENTRY to editor.toByteArray()),
+            replacements = replacements,
             drop = ::isSignatureEntry,
         )
         try {
@@ -58,6 +71,7 @@ class DiscordPatchStep(private val identity: SigningIdentity) {
                 newPackage = patch.newPkg,
                 entriesBefore = countEntries(apk),
                 entriesAfter = entriesAfter,
+                hookPatched = hbcAsset != null,
             )
         } finally {
             rebuilt.delete()
@@ -69,7 +83,8 @@ class DiscordPatchStep(private val identity: SigningIdentity) {
         splits: List<File> = emptyList(),
         outDir: File,
         patch: ManifestPatch = ManifestPatch(),
-    ): List<PatchResult> = (listOf(base) + splits).map { patch(it, outDir, patch) }
+        hbcAsset: File? = null,
+    ): List<PatchResult> = (listOf(base) + splits).map { patch(it, outDir, patch, hbcAsset = hbcAsset) }
 
     private fun countEntries(apk: File): Int {
         var n = 0
