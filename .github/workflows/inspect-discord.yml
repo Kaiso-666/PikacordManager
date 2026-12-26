@@ -1,0 +1,101 @@
+name: Inspect Discord APK
+
+# Milestone 2 / E1 experiment: fetch the pinned official Discord split APKs from a public
+# community tracker (they redirect to play.googleapis.com), then report facts we need before
+# writing the patcher: manifest application class, ABIs, RN/Hermes classes in dex, JS bundle format.
+# Nothing is redistributed: files stay in the runner temp dir.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version_code:
+        description: "Discord version code (e.g. 358015 = 358.15 Stable)"
+        required: true
+        default: "358015"
+      tracker:
+        description: "Tracker base URL"
+        required: true
+        default: "https://tracker.vendetta.rocks"
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      VER: ${{ inputs.version_code }}
+      TRACKER: ${{ inputs.tracker }}
+    steps:
+      - name: Fetch splits
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/discord"
+          cd "$RUNNER_TEMP/discord"
+          for part in base config.en config.xxhdpi config.arm64_v8a config.armeabi_v7a config.x86 config.x86_64; do
+            echo "::group::download $part"
+            code=$(curl -sSL --max-time 300 -A "PikacordManager/0.1 (inspect)" \
+              -o "$part.apk" -w '%{http_code}' "$TRACKER/tracker/download/$VER/$part" || echo "curl-fail")
+            echo "$part -> HTTP $code, $(stat -c%s "$part.apk" 2>/dev/null || echo 0) bytes, magic: $(head -c 4 "$part.apk" | xxd -p)"
+            echo "::endgroup::"
+          done
+
+      - name: Install android build-tools
+        run: |
+          SDKMANAGER="$(command -v sdkmanager || find "${ANDROID_HOME:-/usr/local/lib/android/sdk}" -name sdkmanager -type f | head -n1)"
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" "build-tools;35.0.0" | tail -2
+
+      - name: Dump facts
+        run: |
+          set -uo pipefail
+          cd "$RUNNER_TEMP/discord"
+          BT="$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" -maxdepth 1 -type d -name '35.*' | sort -V | tail -1)"
+          AAPT2="$BT/aapt2"; DEXDUMP="$BT/dexdump"
+          OUT="$RUNNER_TEMP/facts.txt"
+
+          {
+            echo "## Discord $VER inspection"
+            echo
+            echo "### Splits"
+            ls -l *.apk | awk '{print $9, $5}'
+            echo
+            echo "### base badging"
+            "$AAPT2" dump badging base.apk 2>/dev/null | grep -E "^(package|application-label|launchable-activity|native-code|sdkVersion|targetSdkVersion)" || true
+            echo
+            echo "### manifest application attrs"
+            "$AAPT2" dump xmltree base.apk --file AndroidManifest.xml 2>/dev/null | grep -A40 "E: application" | head -45 || true
+            echo
+            echo "### top-level entries + ABIs"
+            unzip -l base.apk | awk '{print $4}' | grep -E '^(lib/|assets/|classes|AndroidManifest)' | head -30
+            for p in config.*.apk; do echo "-- $p:"; unzip -l "$p" | awk '{print $4}' | grep -E '^(lib/|root/|assets/)' | head -8; done
+            echo
+            echo "### JS bundle"
+            unzip -l base.apk | grep -i -E 'bundle|\.js' | head -10 || true
+            unzip -o -q base.apk "assets/index.android.bundle" -d extracted 2>/dev/null && {
+              ls -l extracted/assets/index.android.bundle
+              echo "first 64 bytes:"; head -c 64 extracted/assets/index.android.bundle | xxd | head -4
+            } || echo "no assets/index.android.bundle in base"
+            echo
+            echo "### dex classes of interest (base.apk)"
+            rm -rf dex && mkdir dex && unzip -o -q base.apk 'classes*.dex' -d dex
+            for d in dex/classes*.dex; do
+              "$DEXDUMP" -f "$d" 2>/dev/null | grep -E 'Class descriptor' | grep -E 'Lcom/facebook/react/(bridge/CatalystInstanceImpl|JSBundleLoader|ReactInstanceManager|HermesExecutor)|Lcom/discord/app/|Lcom/discord/(.*)Application' | head -20
+            done
+            echo "dex files:"; ls -l dex
+          } > "$OUT" 2>&1 || true
+
+          cat "$OUT"
+          {
+            echo "### facts"
+            echo '```'
+            cat "$OUT"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: discord-inspect-${{ inputs.version_code }}
+          path: ${{ runner.temp }}/facts.txt
+          if-no-files-found: error
