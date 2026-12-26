@@ -88,6 +88,8 @@ class InstallService : Service() {
             // hundreds of MB and the installed-Discord path no longer needs them at all.
             cacheDir.listFiles { f -> f.name.startsWith("pikacord-") }?.forEach { it.deleteRecursively() }
             val workDir = File(cacheDir, "pikacord-${manifest.discord.versionCode}")
+            workDir.mkdirs()
+
             val outcome = ApkPatcher(this).prepare(
                 manifest = manifest,
                 workDir = workDir,
@@ -100,8 +102,24 @@ class InstallService : Service() {
             // The session result arrives through InstallResultReceiver -> onInstallEvent().
         } catch (e: CancellationException) {
             throw e
+        } catch (e: IllegalStateException) {
+            // Localized messages thrown by our own checks are already user-facing; add context
+            // only for technical verification/storage failures.
+            val m = e.message ?: "Installation failed"
+            val msg = when {
+                m.contains("verification failed", ignoreCase = true) || m.contains("SHA-256", ignoreCase = true) ->
+                    "Downloaded files failed verification. Check your connection and try again.\n$m"
+                m.contains("no space", ignoreCase = true) || m.contains("ENOSPC", ignoreCase = true) ->
+                    "Not enough storage space. Free up some space and try again."
+                else -> m
+            }
+            fail(msg)
         } catch (e: Exception) {
             fail(e.message ?: e.javaClass.simpleName)
+        } finally {
+            // Clean up temp work dirs from this run, even on failure (APKs are already copied
+            // into the PackageInstaller session before install() returns).
+            cacheDir.listFiles { f -> f.name.startsWith("pikacord-") }?.forEach { it.deleteRecursively() }
         }
     }
 

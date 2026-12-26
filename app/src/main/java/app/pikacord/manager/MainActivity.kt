@@ -86,8 +86,14 @@ class MainActivity : AppCompatActivity() {
 
         // Quiet background check: only surfaces a card when a newer manager exists.
         lifecycleScope.launch {
-            val update = UpdateChecker.check(versionName) ?: return@launch
-            showUpdate(update)
+            when (val result = UpdateChecker.check(versionName)) {
+                is UpdateChecker.CheckResult.UpdateVal -> showUpdate(result.update)
+                is UpdateChecker.CheckResult.NoUpdate -> { /* silently up-to-date */ }
+                is UpdateChecker.CheckResult.Error -> {
+                    // Quiet background check: stay silent on network/parse errors.
+                    android.util.Log.w("PikacordManager", "Update check failed: ${result.message}")
+                }
+            }
         }
     }
 

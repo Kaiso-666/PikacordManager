@@ -17,7 +17,17 @@ object UpdateChecker {
 
     data class Update(val version: String, val releaseUrl: String)
 
-    suspend fun check(currentVersion: String): Update? = withContext(Dispatchers.IO) {
+    /** Result of an update check: distinguishes "no update" from "error". */
+    sealed class CheckResult {
+        /** No update available (user is up to date). */
+        object NoUpdate : CheckResult()
+        /** An update is available. */
+        data class UpdateVal(val update: Update) : CheckResult()
+        /** An error occurred during the check. */
+        data class Error(val message: String) : CheckResult()
+    }
+
+    suspend fun check(currentVersion: String): CheckResult = withContext(Dispatchers.IO) {
         try {
             val conn = (URI(LATEST_API).toURL().openConnection() as HttpURLConnection).apply {
                 connectTimeout = 10_000
@@ -27,17 +37,35 @@ object UpdateChecker {
                 setRequestProperty("User-Agent", "PikacordManager/$currentVersion")
             }
             try {
-                if (conn.responseCode != HttpURLConnection.HTTP_OK) return@withContext null
-                val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-                val json = JSONObject(body)
-                val tag = json.optString("tag_name").trim().removePrefix("v").removePrefix("V")
-                if (tag.isEmpty() || !isNewer(tag, currentVersion)) return@withContext null
-                Update(tag, json.optString("html_url").ifBlank { RELEASES_URL })
+                val responseCode = conn.responseCode
+                if (responseCode == HttpURLConnection.HTTP_OK) {
+                    val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                    val json = JSONObject(body)
+                    val tag = json.optString("tag_name").trim().removePrefix("v").removePrefix("V")
+                    if (tag.isEmpty() || !isNewer(tag, currentVersion)) {
+                        return@withContext CheckResult.NoUpdate
+                    }
+                    val releaseUrl = json.optString("html_url").ifBlank { RELEASES_URL }
+                    return@withContext CheckResult.UpdateVal(Update(tag, releaseUrl))
+                } else if (responseCode == HttpURLConnection.HTTP_NOT_MODIFIED) {
+                    return@withContext CheckResult.NoUpdate
+                } else if (responseCode == 429) {
+                    return@withContext CheckResult.Error("Update check rate limited. Please try again later.")
+                } else {
+                    return@withContext CheckResult.Error(
+                        "Update check failed (HTTP ${responseCode})"
+                    )
+                }
             } finally {
                 conn.disconnect()
             }
         } catch (e: Exception) {
-            null
+            val msg = if (e is org.json.JSONException) {
+                "Failed to parse update information"
+            } else {
+                "${e.message ?: "Unknown error"}"
+            }
+            CheckResult.Error(msg)
         }
     }
 

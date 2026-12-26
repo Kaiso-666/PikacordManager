@@ -69,8 +69,11 @@ class ApkPatcher(private val context: Context) {
                 }
                 onProgress(0)
                 if (!isValid(dest, info.size, info.sha256)) {
-                    dest.delete()
-                    throw IllegalStateException("$part failed the SHA-256/size check")
+                    try {
+                        verifyOrThrow(dest, part, info.size, info.sha256)
+                    } finally {
+                        dest.delete()
+                    }
                 }
             }
             partFiles[part] = dest
@@ -89,16 +92,9 @@ class ApkPatcher(private val context: Context) {
     private suspend fun fetchHbc(hb: BundleFile, assetUrl: String, workDir: File, onStage: (String) -> Unit): File {
         val name = assetUrl.substringAfterLast('/').ifBlank { "pikacord.hbc" }
         val hbc = File(workDir, name)
-        if (!isValid(hbc, hb.size, hb.sha256)) {
-            hbc.delete()
-            onStage("Downloading Pikacord loader (${hb.size} bytes)…")
-            Downloader.download(hb.url, hbc) { _, _ -> }
-            if (!isValid(hbc, hb.size, hb.sha256)) {
-                hbc.delete()
-                throw IllegalStateException("$name failed the SHA-256/size check")
-            }
-        }
-        return hbc
+        // Verify HBC size/sha256 from the manifest before proceeding; give a clear error
+        // instead of silently installing a corrupt bundle.
+        return verifyHbc(hbc, hb, onStage)
     }
 
     /** Runs signing identity load + patch/sign; returns the patched APKs (base first). */
@@ -114,6 +110,41 @@ class ApkPatcher(private val context: Context) {
             patch = DiscordPatchStep.ManifestPatch(keepOriginalPackage = keepPackage),
             hbcAsset = hbc,
         ).map { it.output }
+    }
+
+    /** Throws a descriptive IllegalStateException when [file] fails the manifest size/sha256 check. */
+    private fun verifyOrThrow(file: File, label: String, size: Long, sha256: String) {
+        val actualSize = file.length()
+        val sizeOk = size <= 0 || actualSize == size
+        val actualSha = if (sha256.isNotEmpty()) Downloader.sha256Sync(file) else ""
+        val shaOk = sha256.isEmpty() || actualSha.equals(sha256, ignoreCase = true)
+        if (sizeOk && shaOk) return
+        val expectedSha = sha256.ifBlank { "missing" }
+        val gotSha = actualSha.ifBlank { "missing" }
+        val detail = when {
+            !sizeOk && !shaOk ->
+                "size mismatch (expected $size bytes, got $actualSize) and SHA-256 mismatch (expected $expectedSha, got $gotSha)"
+            !sizeOk -> "size mismatch (expected $size bytes, got $actualSize)"
+            else -> "SHA-256 mismatch (expected $expectedSha, got $gotSha)"
+        }
+        throw IllegalStateException("$label verification failed: $detail")
+    }
+
+    /** Downloads the HBC if missing/stale and verifies it against the manifest before patching. */
+    private suspend fun verifyHbc(hbc: File, expected: BundleFile, onStage: (String) -> Unit): File {
+        if (!isValid(hbc, expected.size, expected.sha256)) {
+            hbc.delete()
+            onStage("Downloading Pikacord loader (${expected.size} bytes)…")
+            Downloader.download(expected.url, hbc) { _, _ -> }
+            if (!isValid(hbc, expected.size, expected.sha256)) {
+                try {
+                    verifyOrThrow(hbc, "Pikacord loader bundle", expected.size, expected.sha256)
+                } finally {
+                    hbc.delete()
+                }
+            }
+        }
+        return hbc
     }
 
     private fun abiCandidates(): List<String> = Build.SUPPORTED_ABIS.mapNotNull {
