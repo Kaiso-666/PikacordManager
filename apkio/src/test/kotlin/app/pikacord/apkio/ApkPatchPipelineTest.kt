@@ -120,6 +120,13 @@ class ApkPatchPipelineTest {
             }
         }
 
+        // PKCS12 round trip keeps the same key material (manager reuses one identity).
+        val identity = SigningIdentity.generate()
+        val loaded = SigningIdentity.fromPkcs12Bytes(identity.toPkcs12Bytes("pw".toCharArray()), "pw".toCharArray())
+        assertEquals(identity.x509Certificate, loaded.x509Certificate)
+        assertTrue(identity.privateKey.encoded.contentEquals(loaded.privateKey.encoded))
+    }
+
     /**
      * Same inputs the on-device manager feeds (base + 3 config splits + HBC, identity reloaded from
      * PKCS12 like ApkPatcher does). Driven by -Dapkio.partsdir=<dir with *.apk + pikacord.hbc>.
@@ -163,10 +170,4 @@ class ApkPatchPipelineTest {
         }
     }
 
-        // PKCS12 round trip keeps the same key material (manager reuses one identity).
-        val identity = SigningIdentity.generate()
-        val loaded = SigningIdentity.fromPkcs12Bytes(identity.toPkcs12Bytes("pw".toCharArray()), "pw".toCharArray())
-        assertEquals(identity.x509Certificate, loaded.x509Certificate)
-        assertTrue(identity.privateKey.encoded.contentEquals(loaded.privateKey.encoded))
-    }
 }
