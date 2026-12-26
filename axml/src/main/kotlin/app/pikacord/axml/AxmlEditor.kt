@@ -99,11 +99,13 @@ class AxmlEditor(source: ByteArray) {
                 ) {
                     val renamed = renamePackageString(value, oldPkg, newPkg)
                     if (renamed != null) setAttrString(a, renamed)
-                } else if ((elName == "permission" || elName == "permission-group" || elName == "permission-tree") &&
-                    isAndroidAttr && name == "name"
-                ) {
+                } else if (elName in PERMISSION_ELEMENTS && isAndroidAttr && name == "name") {
+                    // Declared permissions AND <uses-permission> requests must move together.
                     val renamed = renamePackageString(value, oldPkg, newPkg)
                     if (renamed != null) setAttrString(a, renamed)
+                } else if (elName == "meta-data" && isAndroidAttr && name == "value" && value == oldPkg) {
+                    // e.g. android.telephony.PROPERTY_SATELLITE_DATA_OPTIMIZED = own package name.
+                    setAttrString(a, newPkg)
                 } else if (elName in COMPONENT_ELEMENTS && isAndroidAttr && (name == "name" || name == "targetActivity")) {
                     // Relative class names resolve against the (new) manifest package, so make them absolute.
                     if (value.startsWith(".")) setAttrString(a, oldPkg + value)
@@ -336,6 +338,9 @@ class AxmlEditor(source: ByteArray) {
         private const val TYPE_STRING = 0x03
         private const val ANDROID_NS = "http://schemas.android.com/apk/res/android"
         private val COMPONENT_ELEMENTS = setOf("activity", "activity-alias", "service", "receiver", "provider")
+        private val PERMISSION_ELEMENTS = setOf(
+            "permission", "permission-group", "permission-tree", "uses-permission", "uses-permission-sdk-23"
+        )
 
         private fun putU16(bytes: ByteArray, off: Int, v: Int) {
             bytes[off] = (v and 0xFF).toByte()
