@@ -17,3 +17,4 @@ dependencyResolutionManagement {
 rootProject.name = "PikacordManager"
 include(":app")
 include(":axml")
+include(":apkio")

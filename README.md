@@ -14,6 +14,15 @@ and verifies its SHA-256 against `pikacord-manifest.json` from the Pikacord `bui
 - Patching engine (`ApkPatcher`): `StubPatcher` placeholder — throws "not implemented yet (milestone 2)".
 - CI builds a debug APK on every push to `main`.
 
+## Status — `:apkio` module (offline CI only, verified in Actions)
+
+- `:apkio` patches real Discord 358.15 base + `config.en` splits: manifest rename (`:axml`) ->
+  raw-ZIP rebuild (old JAR signatures + signing block dropped, `.so` aligned to 16 KiB) ->
+  apksig v2+v3 signing (v1 off) with a BouncyCastle self-signed PKCS12 identity.
+- CI `apkio-test.yml` validates the outputs with `apksigner verify`, `aapt2 dump badging`
+  (package `app.pikacord`, label `Pikacord`, split id kept) and `zipalign -c -P 16`.
+- On-device wiring (the Android manager calling `:axml` + `:apkio`) comes with milestone 3.
+
 ## Build
 
 Nothing needs to be installed locally — GitHub Actions builds it (`.github/workflows/build.yml`):

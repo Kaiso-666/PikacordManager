@@ -1,0 +1,134 @@
+name: APKIO patch test
+
+# M2 verification: patch the REAL Discord 358.15 base + config.en splits with :axml + :apkio
+# (manifest rename -> ZIP rebuild/align -> apksig v2+v3), then validate with apksigner, aapt2, zipalign.
+
+on:
+  push:
+    paths:
+      - "apkio/**"
+      - "axml/**"
+      - "gradle/libs.versions.toml"
+      - ".github/workflows/apkio-test.yml"
+  pull_request:
+    paths:
+      - "apkio/**"
+      - "axml/**"
+      - ".github/workflows/apkio-test.yml"
+  workflow_dispatch:
+    inputs:
+      version_code:
+        description: "Discord version code"
+        required: true
+        default: "358015"
+      tracker:
+        description: "Tracker base URL"
+        required: true
+        default: "https://tracker.vendetta.rocks"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      VER: ${{ github.event.inputs.version_code || '358015' }}
+      TRACKER: ${{ github.event.inputs.tracker || 'https://tracker.vendetta.rocks' }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: "8.9"
+
+      - name: Fetch real APKs from tracker
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/m"
+          for part in base config.en; do
+            curl -sSL --max-time 300 -A "PikacordManager/0.1/apkio" \
+              -o "$RUNNER_TEMP/m/$part.apk" "$TRACKER/tracker/download/$VER/$part"
+          done
+          ls -l "$RUNNER_TEMP/m/base.apk" "$RUNNER_TEMP/m/config.en.apk"
+
+      - name: Install build-tools 35.0.0
+        run: |
+          set -euo pipefail
+          SDKMANAGER="$(command -v sdkmanager || find "${ANDROID_HOME:-/usr/local/lib/android/sdk}" -name sdkmanager -type f | head -n1)"
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" "build-tools;35.0.0" >/dev/null
+          echo "BT=$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" -maxdepth 1 -type d -name '35.*' | sort -V | tail -1)" >> "$GITHUB_ENV"
+
+      - name: Run apkio test
+        run: |
+          gradle :apkio:test --no-daemon --stacktrace \
+            -Dapkio.base="$RUNNER_TEMP/m/base.apk" \
+            -Dapkio.split="$RUNNER_TEMP/m/config.en.apk" \
+            -Dapkio.outdir="$RUNNER_TEMP/m/out"
+
+      - name: Validate signed patched APKs
+        run: |
+          set -euo pipefail
+          OUT="$RUNNER_TEMP/m/out"
+          BASE_PATCHED="$OUT/base-patched.apk"
+          SPLIT_PATCHED="$OUT/config.en-patched.apk"
+          S="$GITHUB_STEP_SUMMARY"
+          fail=0
+
+          echo "=== apksigner verify base ===" | tee -a "$S"
+          "$BT/apksigner" verify --verbose --print-certs "$BASE_PATCHED" 2>&1 | tee -a "$S" || fail=1
+          echo "=== apksigner verify split ===" | tee -a "$S"
+          "$BT/apksigner" verify --verbose --print-certs "$SPLIT_PATCHED" 2>&1 | tee -a "$S" || fail=1
+
+          echo "=== aapt2 dump badging ===" | tee -a "$S"
+          "$BT/aapt2" dump badging "$BASE_PATCHED" > "$RUNNER_TEMP/m/badging-base.txt" || fail=1
+          head -8 "$RUNNER_TEMP/m/badging-base.txt" | tee -a "$S"
+          grep -E "^application-label:" "$RUNNER_TEMP/m/badging-base.txt" | tee -a "$S" || true
+          "$BT/aapt2" dump badging "$SPLIT_PATCHED" > "$RUNNER_TEMP/m/badging-split.txt" || fail=1
+          head -3 "$RUNNER_TEMP/m/badging-split.txt" | tee -a "$S"
+
+          {
+            grep -q "^package: name='app.pikacord'" "$RUNNER_TEMP/m/badging-base.txt" \
+              && echo "OK base package=app.pikacord" || { echo "FAIL base package"; fail=1; }
+            grep -q "^application-label:'Pikacord'" "$RUNNER_TEMP/m/badging-base.txt" \
+              && echo "OK base label=Pikacord" || { echo "FAIL base label"; fail=1; }
+            grep -q "^package: name='app.pikacord'" "$RUNNER_TEMP/m/badging-split.txt" \
+              && echo "OK split package=app.pikacord" || { echo "FAIL split package"; fail=1; }
+            grep -q "split='config.en'" "$RUNNER_TEMP/m/badging-split.txt" \
+              && echo "OK split=config.en kept" || { echo "FAIL split id"; fail=1; }
+          } | tee -a "$S"
+
+          echo "=== zipalign base ===" | tee -a "$S"
+          "$BT/zipalign" -c -P 16 -v 4 "$BASE_PATCHED" > "$RUNNER_TEMP/m/zipalign-base.txt" 2>&1 || fail=1
+          tail -3 "$RUNNER_TEMP/m/zipalign-base.txt" | tee -a "$S"
+          echo "=== zipalign split ===" | tee -a "$S"
+          "$BT/zipalign" -c -P 16 -v 4 "$SPLIT_PATCHED" > "$RUNNER_TEMP/m/zipalign-split.txt" 2>&1 || fail=1
+          tail -3 "$RUNNER_TEMP/m/zipalign-split.txt" | tee -a "$S"
+
+          echo "overall fail=$fail" | tee -a "$S"
+          exit $fail
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: apkio-patched
+          path: |
+            ${{ runner.temp }}/m/out/*.apk
+          if-no-files-found: warn
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: apkio-logs
+          path: |
+            ${{ runner.temp }}/m/*.txt
+          if-no-files-found: warn
