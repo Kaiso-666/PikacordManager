@@ -11,6 +11,7 @@
     <!-- Package visibility (API 30+): lets us read com.discord's APK paths and patch the installed app. -->
     <queries>
         <package android:name="com.discord" />
+        <package android:name="app.pikacord" />
     </queries>
 
     <application

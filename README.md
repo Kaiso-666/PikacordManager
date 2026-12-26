@@ -31,8 +31,13 @@ Releases are cut by pushing a `v*` tag or running the `Release` workflow
 - Runs in `InstallService`, a foreground `dataSync` service with a progress notification and a
   partial wake lock, so the download/patch/sign work keeps going when the app is backgrounded or
   the screen turns off. State lives in `Pipeline` (`StateFlow`); `MainActivity` only renders it.
-- UI (Material 3 dark, electric-yellow brand): hero tile + tagline, status card with state dot and
-  linear progress, big Install button, size hint, "What happens when you tap Install" card, footer.
+- UI (Material 3 dark, electric-yellow accent, calm/plain copy — no hype): compact header with icon,
+  name and version; status card (title + detail + progress); one primary action (Install → Open
+  Pikacord, with a small "Install again" link once installed); "How it works" card; tappable
+  source/releases row; version/legal footer.
+- Update check: on launch the app asks GitHub Releases for `releases/latest` (silent on failure),
+  shows an "Update available · vX.Y.Z" card + header chip when newer, and can download + install the
+  new manager APK in-app (`UpdateChecker` + `PackageInstaller`). Version compare is numeric dotted.
 - `InstallService` -> `ApkPatcher.prepare()` -> `ApkInstaller.install()`:
   1. Fetch `pikacord-manifest.json` (schema 1) from the Pikacord `builds` branch and the `pikacord.hbc`
      bundle (size + SHA-256 verified).
