@@ -8,11 +8,24 @@ milestones), signs it and installs it next to the official Discord app.
 The manager never bundles or redistributes Discord's APK; it fetches the pinned version at runtime
 and verifies its SHA-256 against `pikacord-manifest.json` from the Pikacord `builds` branch.
 
-## Status — milestone 1 (scaffold)
+## Status — on-device pipeline (M3, builds in CI; device test pending)
 
-- Manifest fetch, Discord APK download with progress + SHA-256 check, FileProvider installer handoff: wired.
-- Patching engine (`ApkPatcher`): `StubPatcher` placeholder — throws "not implemented yet (milestone 2)".
-- CI builds a debug APK on every push to `main`.
+- `MainActivity` -> `ApkPatcher.prepare()` -> `ApkInstaller.install()`:
+  1. Fetch `pikacord-manifest.json` (schema 1) from the Pikacord `builds` branch.
+  2. Pick the ABI split from `Build.SUPPORTED_ABIS` (`arm64_v8a`, `armeabi_v7a`, `x86`, `x86_64`).
+  3. Download `base`, `config.en`, `config.xxhdpi`, the ABI split and `pikacord.hbc` from the pinned
+     tracker path (`<tracker>/<path>/<part>`, no extension) and verify size + SHA-256 of every file.
+  4. Load or create the PKCS12 signing identity (`filesDir/signing.p12`, password in private prefs).
+  5. `DiscordPatchStep.patchAll(base, splits, outDir, ManifestPatch(), hbcAsset = pikacord.hbc)`:
+     manifest rename on all parts, HBC asset + dex loader hook on base, streaming rebuild + 16 KiB
+     align, apksig v2+v3 signature.
+  6. `PackageInstaller` session (`MODE_FULL_INSTALL`) with base + 3 splits; `InstallResultReceiver`
+     handles the confirm intent (`STATUS_PENDING_USER_ACTION`) and success/failure.
+- `REQUEST_INSTALL_PACKAGES` is declared; the app sends the user to "Install unknown apps" settings
+  if the permission is not granted.
+- Only `config.en` and `config.xxhdpi` are installed as config splits for now (English UI; xxhdpi
+  resources, scaled on other densities). Other languages/densities are a follow-up.
+- Known build note: `SignerConfig.Builder` (apksig) triggers one Java deprecation warning; harmless.
 
 ## Status — `:apkio` module (offline CI only, verified in Actions)
 
