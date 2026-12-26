@@ -4,11 +4,10 @@
     <string name="action_install">Install Pikacord</string>
     <string name="status_idle">Downloads the pinned official Discord APK, patches it on-device and installs Pikacord next to Discord. No root needed.</string>
     <string name="status_fetching">Fetching manifest…</string>
-    <string name="status_manifest">Target Discord %1$s\nBundle: %2$s</string>
-    <string name="status_downloading">Downloading Discord %1$s… %2$d%%</string>
-    <string name="status_verifying">Verifying SHA-256…</string>
-    <string name="status_patching">Patching…</string>
-    <string name="status_patcher_missing">Patching engine not implemented yet (milestone 2).</string>
-    <string name="status_done">Patched APK ready, opening installer…</string>
+    <string name="status_manifest">Target Discord %1$s (%2$d split parts pinned)</string>
+    <string name="status_need_permission">Allow \"Install unknown apps\" for Pikacord Manager, then tap Install again.</string>
+    <string name="status_installing">Starting the installer session…</string>
+    <string name="status_confirm">Confirm the install prompt to finish.</string>
+    <string name="status_installed">Pikacord installed. Open it from your launcher.</string>
     <string name="status_error">Error: %1$s</string>
 </resources>

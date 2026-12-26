@@ -9,11 +9,11 @@ import java.net.URI
 import java.security.MessageDigest
 
 object Downloader {
-    private const val CONNECT_TIMEOUT_MS = 15_000
+    private const val CONNECT_TIMEOUT_MS = 20_000
     private const val READ_TIMEOUT_MS = 60_000
     private const val BUFFER_SIZE = 64 * 1024
 
-    /** Streams [url] into [dest]; [onProgress] is called on an IO thread. */
+    /** Streams [url] into [dest]; [onProgress] is called on the IO thread with (downloaded, total). */
     suspend fun download(
         url: String,
         dest: File,
@@ -23,14 +23,16 @@ object Downloader {
             connectTimeout = CONNECT_TIMEOUT_MS
             readTimeout = READ_TIMEOUT_MS
             instanceFollowRedirects = true
+            setRequestProperty("User-Agent", "PikacordManager/0.1")
         }
         try {
             val code = conn.responseCode
-            if (code != HttpURLConnection.HTTP_OK) throw IOException("download HTTP $code")
+            if (code != HttpURLConnection.HTTP_OK) throw IOException("download HTTP $code for $url")
             val total = conn.contentLengthLong
             dest.parentFile?.mkdirs()
+            val tmp = File(dest.parentFile, dest.name + ".part")
             conn.inputStream.use { input ->
-                dest.outputStream().use { out ->
+                tmp.outputStream().use { out ->
                     val buf = ByteArray(BUFFER_SIZE)
                     var done = 0L
                     while (true) {
@@ -42,13 +44,19 @@ object Downloader {
                     }
                 }
             }
+            if (!tmp.renameTo(dest)) {
+                tmp.copyTo(dest, overwrite = true)
+                tmp.delete()
+            }
             dest
         } finally {
             conn.disconnect()
         }
     }
 
-    suspend fun sha256(file: File): String = withContext(Dispatchers.IO) {
+    suspend fun sha256(file: File): String = withContext(Dispatchers.IO) { sha256Sync(file) }
+
+    fun sha256Sync(file: File): String {
         val digest = MessageDigest.getInstance("SHA-256")
         file.inputStream().use { input ->
             val buf = ByteArray(BUFFER_SIZE)
@@ -58,6 +66,6 @@ object Downloader {
                 digest.update(buf, 0, n)
             }
         }
-        digest.digest().joinToString("") { (it.toInt() and 0xFF).toString(16).padStart(2, '0') }
+        return digest.digest().joinToString("") { (it.toInt() and 0xFF).toString(16).padStart(2, '0') }
     }
 }

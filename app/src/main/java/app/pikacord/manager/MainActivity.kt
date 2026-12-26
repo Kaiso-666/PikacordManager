@@ -7,8 +7,9 @@ import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
-import kotlinx.coroutines.launch
 import java.io.File
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 
 class MainActivity : AppCompatActivity() {
     private lateinit var tvStatus: TextView
@@ -24,54 +25,48 @@ class MainActivity : AppCompatActivity() {
         btnInstall = findViewById(R.id.btn_install)
         pbProgress = findViewById(R.id.pb_progress)
 
-        btnInstall.setOnClickListener { startInstallFlow() }
+        btnInstall.setOnClickListener { startFlow() }
     }
 
-    private fun startInstallFlow() {
+    private fun startFlow() {
         if (busy) return
+        if (!ApkInstaller.canInstallPackages(this)) {
+            setStatus(getString(R.string.status_need_permission))
+            ApkInstaller.openInstallPermissionSettings(this)
+            return
+        }
+
         busy = true
         btnInstall.isEnabled = false
-        pbProgress.visibility = View.VISIBLE
         pbProgress.progress = 0
+        pbProgress.visibility = View.VISIBLE
+
+        ApkInstaller.resultListener = { ok, msg ->
+            runOnUiThread {
+                if (ok) setStatus(getString(R.string.status_installed))
+                else setStatus(getString(R.string.status_error, msg))
+            }
+        }
 
         lifecycleScope.launch {
             try {
                 setStatus(getString(R.string.status_fetching))
                 val manifest = ManifestClient.fetch()
-                val discord = manifest.discord
+                setStatus(getString(R.string.status_manifest, manifest.discord.version, manifest.discord.parts.size))
 
-                val dest = File(cacheDir, "discord-${discord.version}.apk")
-                val cachedValid = dest.exists() && discord.sha256.isNotEmpty() &&
-                    Downloader.sha256(dest).equals(discord.sha256, ignoreCase = true)
+                val workDir = File(cacheDir, "pikacord-${manifest.discord.versionCode}")
+                val outcome = ApkPatcher(this@MainActivity).prepare(
+                    manifest = manifest,
+                    workDir = workDir,
+                    onStage = { stage -> runOnUiThread { tvStatus.text = stage } },
+                    onProgress = { pct -> runOnUiThread { pbProgress.progress = pct } },
+                )
 
-                if (!cachedValid) {
-                    dest.delete()
-                    Downloader.download(discord.url, dest) { downloaded, contentLength ->
-                        val size = if (contentLength > 0) contentLength else discord.size
-                        val pct = if (size > 0) ((downloaded * 100) / size).toInt().coerceIn(0, 100) else 0
-                        runOnUiThread {
-                            pbProgress.progress = pct
-                            tvStatus.text = getString(R.string.status_downloading, discord.version, pct)
-                        }
-                    }
-                }
-                pbProgress.progress = 100
-
-                setStatus(getString(R.string.status_verifying))
-                val actual = Downloader.sha256(dest)
-                if (discord.sha256.isNotEmpty() && !actual.equals(discord.sha256, ignoreCase = true)) {
-                    dest.delete()
-                    throw IllegalStateException("SHA-256 mismatch for Discord APK (got $actual)")
-                }
-
-                setStatus(getString(R.string.status_patching))
-                val out = File(cacheDir, "pikacord-patched.apk")
-                StubPatcher().patch(dest, out, manifest)
-
-                ApkInstaller.install(this@MainActivity, out)
-                setStatus(getString(R.string.status_done))
-            } catch (e: PatcherNotImplementedException) {
-                setStatus(getString(R.string.status_patcher_missing))
+                setStatus(getString(R.string.status_installing))
+                ApkInstaller.install(this@MainActivity, outcome.apks)
+                setStatus(getString(R.string.status_confirm))
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 setStatus(getString(R.string.status_error, e.message ?: e.javaClass.simpleName))
             } finally {

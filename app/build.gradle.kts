@@ -33,6 +33,20 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
+
+    packaging {
+        resources {
+            // BouncyCastle jars are JAR-signed and multi-release; drop the pieces that clash
+            // or are useless on Android (D8 keeps the actual classes).
+            excludes += setOf(
+                "META-INF/BC2048KE.SF",
+                "META-INF/BC2048KE.DSA",
+                "META-INF/versions/9/OSGI-INF/MANIFEST.MF",
+                "META-INF/versions/11/OSGI-INF/MANIFEST.MF",
+                "**/module-info.class",
+            )
+        }
+    }
 }
 
 dependencies {
@@ -41,4 +55,6 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.google.material)
     implementation(libs.kotlinx.coroutines.android)
+    implementation(project(":apkio"))
+    implementation(project(":axml"))
 }

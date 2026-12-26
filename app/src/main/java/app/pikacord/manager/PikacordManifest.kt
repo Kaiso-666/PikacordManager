@@ -2,41 +2,61 @@ package app.pikacord.manager
 
 import org.json.JSONObject
 
-/** Parsed `pikacord-manifest.json` served from the Pikacord `builds` branch. */
-data class PikacordManifest(
-    val version: Int,
-    val discord: DiscordInfo,
-    val bundle: BundleInfo
+data class PartInfo(val size: Long, val sha256: String)
+
+data class DiscordInfo(
+    val version: String,
+    val versionCode: Int,
+    val tracker: String,
+    val path: String,
+    val parts: Map<String, PartInfo>,
 ) {
-    data class DiscordInfo(
-        val version: String,
-        val url: String,
-        val sha256: String,
-        val size: Long
-    )
+    /** Tracker URL of one split part (parts have no file extension). */
+    fun partUrl(part: String): String = "${tracker.trimEnd('/')}/${path.trim('/')}/$part"
+}
 
-    data class BundleInfo(
-        val url: String,
-        val sha256: String
-    )
+data class BundleFile(val url: String, val size: Long, val sha256: String)
 
+/** Parsed `pikacord-manifest.json` (schema 1) served from the Pikacord `builds` branch. */
+data class PikacordManifest(
+    val schema: Int,
+    val discord: DiscordInfo,
+    val hbc: BundleFile,
+    val assetUrl: String,
+) {
     companion object {
+        const val SCHEMA = 1
+
         fun parse(json: String): PikacordManifest {
             val root = JSONObject(json)
-            val discord = root.getJSONObject("discord")
-            val bundle = root.getJSONObject("bundle")
+            val schema = root.getInt("schema")
+            require(schema == SCHEMA) { "unsupported manifest schema $schema (expected $SCHEMA)" }
+
+            val d = root.getJSONObject("discord")
+            val partsObj = d.getJSONObject("parts")
+            val parts = LinkedHashMap<String, PartInfo>()
+            for (name in partsObj.keys()) {
+                val o = partsObj.getJSONObject(name)
+                parts[name] = PartInfo(o.getLong("size"), o.getString("sha256"))
+            }
+
+            val b = root.getJSONObject("bundle")
+            val hbcObj = b.getJSONObject("hbc")
             return PikacordManifest(
-                version = root.getInt("version"),
+                schema = schema,
                 discord = DiscordInfo(
-                    version = discord.getString("version"),
-                    url = discord.getString("url"),
-                    sha256 = discord.optString("sha256"),
-                    size = discord.optLong("size", 0L)
+                    version = d.getString("version"),
+                    versionCode = d.getInt("versionCode"),
+                    tracker = d.getString("tracker"),
+                    path = d.getString("path"),
+                    parts = parts,
                 ),
-                bundle = BundleInfo(
-                    url = bundle.getString("url"),
-                    sha256 = bundle.optString("sha256")
-                )
+                hbc = BundleFile(
+                    url = hbcObj.getString("url"),
+                    size = hbcObj.getLong("size"),
+                    sha256 = hbcObj.getString("sha256"),
+                ),
+                assetUrl = b.optString("assetUrl", "assets://pikacord.hbc"),
             )
         }
     }
