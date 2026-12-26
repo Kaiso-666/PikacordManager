@@ -58,7 +58,11 @@ jobs:
             curl -sSL --max-time 300 -A "PikacordManager/0.1/apkio" \
               -o "$RUNNER_TEMP/m/$part.apk" "$TRACKER/tracker/download/$VER/$part"
           done
-          ls -l "$RUNNER_TEMP/m/base.apk" "$RUNNER_TEMP/m/config.en.apk"
+          # Fetch HBC fixture (Hermes bytecode; placeholder 16 bytes if not yet published)
+          curl -fsSL --retry 2 -o "$RUNNER_TEMP/m/pikacord.hbc" \
+            "https://raw.githubusercontent.com/Kaiso-666/Pikacord/builds/pikacord.hbc" \
+            || printf '\xc6\x1f\xbc\x03\xc1\x03\x19\x1f\x62\x00\x00\x00\x00\x00\x00\x00' > "$RUNNER_TEMP/m/pikacord.hbc"
+          ls -l "$RUNNER_TEMP/m/base.apk" "$RUNNER_TEMP/m/config.en.apk" "$RUNNER_TEMP/m/pikacord.hbc"
 
       - name: Install build-tools 35.0.0
         run: |
@@ -73,7 +77,8 @@ jobs:
           gradle :apkio:test --rerun-tasks --no-daemon --stacktrace \
             -Dapkio.base="$RUNNER_TEMP/m/base.apk" \
             -Dapkio.split="$RUNNER_TEMP/m/config.en.apk" \
-            -Dapkio.outdir="$RUNNER_TEMP/m/out"
+            -Dapkio.outdir="$RUNNER_TEMP/m/out" \
+            -Dapkio.hbc="$RUNNER_TEMP/m/pikacord.hbc"
 
       - name: Validate signed patched APKs
         run: |
@@ -115,6 +120,43 @@ jobs:
           echo "=== zipalign split ===" | tee -a "$S"
           "$BT/zipalign" -c -P 16 -v 4 "$SPLIT_PATCHED" > "$RUNNER_TEMP/m/zipalign-split.txt" 2>&1 || fail=1
           tail -3 "$RUNNER_TEMP/m/zipalign-split.txt" | tee -a "$S"
+
+          # Validate HBC asset + dex hook in patched base
+          echo "=== HBC asset / dex hook check ===" | tee -a "$S"
+          {
+            if unzip -Z1 "$BASE_PATCHED" | grep -qx 'assets/pikacord.hbc'; then
+              echo "OK base has assets/pikacord.hbc"
+            else
+              echo "FAIL base missing assets/pikacord.hbc"; fail=1
+            fi
+            if unzip -Z1 "$SPLIT_PATCHED" | grep -qx 'assets/pikacord.hbc'; then
+              echo "FAIL split should not carry assets/pikacord.hbc"; fail=1
+            fi
+          } | tee -a "$S"
+
+          DEXOUT="$RUNNER_TEMP/m/dexout"
+          rm -rf "$DEXOUT" && mkdir -p "$DEXOUT"
+          unzip -o -q "$BASE_PATCHED" 'classes*.dex' -d "$DEXOUT"
+          HOOK_DEX=""
+          for f in "$DEXOUT"/classes*.dex; do
+            if grep -aq 'loadJSBundleFromAssets' "$f"; then HOOK_DEX="$f"; fi
+          done
+          if [ -z "$HOOK_DEX" ]; then
+            echo "FAIL no dex contains loadJSBundleFromAssets" | tee -a "$S"; fail=1
+          else
+            echo "hook dex: $(basename "$HOOK_DEX")" | tee -a "$S"
+            if "$BT/dexdump" -d "$HOOK_DEX" > "$DEXOUT/dexdump.txt" 2> "$DEXOUT/dexdump.err"; then
+              echo "OK dexdump -d parses $(basename "$HOOK_DEX")" | tee -a "$S"
+            else
+              echo "FAIL dexdump -d failed:"; head -5 "$DEXOUT/dexdump.err" | tee -a "$S"; fail=1
+            fi
+            if grep -q 'assets://pikacord.hbc' "$DEXOUT/dexdump.txt"; then
+              echo "OK dexdump shows assets://pikacord.hbc" | tee -a "$S"
+              grep -n -A 6 '"assets://pikacord.hbc"' "$DEXOUT/dexdump.txt" | head -12 | tee -a "$S"
+            else
+              echo "FAIL assets://pikacord.hbc not in dexdump output" | tee -a "$S"; fail=1
+            fi
+          fi
 
           echo "overall fail=$fail" | tee -a "$S"
           exit $fail

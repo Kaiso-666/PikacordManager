@@ -23,6 +23,21 @@ and verifies its SHA-256 against `pikacord-manifest.json` from the Pikacord `bui
   (package `app.pikacord`, label `Pikacord`, split id kept) and `zipalign -c -P 16`.
 - On-device wiring (the Android manager calling `:axml` + `:apkio`) comes with milestone 3.
 
+## Status — loader hook (dex patch)
+
+- `LoaderPatch` (dexlib2 `org.smali:dexlib2:2.5.2`) locates the static accessor on
+  `Lcom/facebook/react/runtime/ReactInstance;` with descriptor
+  `(Lcom/facebook/react/runtime/ReactInstance;Landroid/content/res/AssetManager;Ljava/lang/String;)V`
+  (in Discord 358.15 it lives in `classes3.dex` and is named `a`) and verifies that its body
+  `invoke-direct`s `loadJSBundleFromAssets`.
+- The accessor body is replaced with: `const-string v0, "assets://pikacord.hbc"`,
+  `invoke-direct {v1, v2, v0}` `loadJSBundleFromAssets` (our bundle),
+  `invoke-direct {v1, v2, v3}` `loadJSBundleFromAssets` (Discord's original asset), `return-void`.
+  Our Hermes bytecode therefore runs in Discord's JS runtime right before `index.android.bundle`.
+- `DiscordPatchStep.patch(..., hbcAsset = file)` adds `assets/pikacord.hbc` to the base APK and
+  applies the dex patch; splits are manifest-renamed only. CI test asserts the asset bytes and
+  disassembles the patched method with dexlib2; `dexdump -d` re-checks the dex in the workflow.
+
 ## Build
 
 Nothing needs to be installed locally — GitHub Actions builds it (`.github/workflows/build.yml`):
