@@ -1,0 +1,96 @@
+name: AXML manifest patch test
+
+# M2 verification: take the real AndroidManifest.xml out of Discord 358.15 base.apk, patch it with
+# our original AXML editor (package app.pikacord, LoaderApplication, label Pikacord), then let
+# aapt2 dump the patched binary XML to prove the output is valid and renamed.
+
+on:
+  push:
+    paths:
+      - "axml/**"
+      - ".github/workflows/axml-test.yml"
+  pull_request:
+    paths:
+      - "axml/**"
+      - ".github/workflows/axml-test.yml"
+  workflow_dispatch:
+    inputs:
+      version_code:
+        description: "Discord version code"
+        required: true
+        default: "358015"
+      tracker:
+        description: "Tracker base URL"
+        required: true
+        default: "https://tracker.vendetta.rocks"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      VER: ${{ github.event.inputs.version_code || '358015' }}
+      TRACKER: ${{ github.event.inputs.tracker || 'https://tracker.vendetta.rocks' }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: "8.9"
+
+      - name: Fetch real manifest from Discord base.apk
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/m"
+          curl -sSL --max-time 300 -A "PikacordManager/0.1 (axml-test)" -o "$RUNNER_TEMP/m/base.apk" "$TRACKER/tracker/download/$VER/base"
+          unzip -o -q "$RUNNER_TEMP/m/base.apk" AndroidManifest.xml -d "$RUNNER_TEMP/m"
+          ls -l "$RUNNER_TEMP/m/AndroidManifest.xml"
+
+      - name: Run AXML editor test on real manifest
+        run: |
+          gradle :axml:test --no-daemon --stacktrace \
+            -Daxml.fixture="$RUNNER_TEMP/m/AndroidManifest.xml" \
+            -Daxml.out="$RUNNER_TEMP/m/patched.xml"
+
+      - name: Validate patched manifest with aapt2
+        run: |
+          set -euo pipefail
+          SDKMANAGER="$(command -v sdkmanager || find "${ANDROID_HOME:-/usr/local/lib/android/sdk}" -name sdkmanager -type f | head -n1)"
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" "build-tools;35.0.0" >/dev/null
+          BT="$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" -maxdepth 1 -type d -name '35.*' | sort -V | tail -1)"
+          cd "$RUNNER_TEMP/m"
+          # wrap the patched manifest in a zip so aapt2 can read it as an APK
+          mkdir -p apk && cp patched.xml apk/AndroidManifest.xml && (cd apk && zip -q ../patched.apk AndroidManifest.xml)
+          "$BT/aapt2" dump xmltree patched.apk --file AndroidManifest.xml > tree.txt
+          {
+            echo "### patched manifest checks"
+            echo '```'
+            grep -n -E '^E: manifest|package|MainApplication|LoaderApplication|application-label|android:label' tree.txt | head -12
+            echo '```'
+            echo "### assertions"
+            grep -q 'package="app.pikacord"' tree.txt && echo "OK package=app.pikacord" || { echo "FAIL package"; exit 1; }
+            grep -q 'LoaderApplication' tree.txt && echo "OK application=LoaderApplication" || { echo "FAIL app class"; exit 1; }
+            grep -q 'app.pikacord.fat_client_host' tree.txt && echo "OK provider authority renamed" || echo "WARN authority not found in tree"
+            ! grep -q '"com.discord"' tree.txt && echo "OK no bare com.discord string" || echo "WARN bare com.discord still present"
+            echo "component classes intact: $(grep -c 'com.discord.main.MainActivity' tree.txt)"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: axml-patched-manifest
+          path: |
+            ${{ runner.temp }}/m/patched.xml
+            ${{ runner.temp }}/m/tree.txt
+          if-no-files-found: warn
