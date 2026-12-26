@@ -69,14 +69,14 @@ class AxmlEditor(source: ByteArray) {
      *  - relative component class names (".Foo") are absolutised against [oldPkg]
      */
     fun renameManifest(oldPkg: String, newPkg: String, wrapperApplication: String?, newLabel: String?) {
-        val androidNs = strings.indexOf(ANDROID_NS)
+        val hasAndroidNs = strings.indexOf(ANDROID_NS) >= 0
         for (el in elements()) {
             val elName = strings.getOrNull(el.nameIdx) ?: continue
             for (a in el.attrs) {
                 val name = strings.getOrNull(a.nameIdx) ?: continue
                 val ns = if (a.nsIdx == -1) null else strings.getOrNull(a.nsIdx)
                 val value = attrString(a) ?: continue
-                val isAndroidAttr = androidNs >= 0 && ns == androidNs
+                val isAndroidAttr = hasAndroidNs && ns == ANDROID_NS
 
                 if (elName == "manifest" && name == "package" && ns == null) {
                     setAttrString(a, newPkg)
