@@ -76,7 +76,7 @@ object LoaderPatch {
         try {
             inFile.writeBytes(bytes)
             val dex = DexFileFactory.loadDexFile(inFile, opcodes)
-            val cls = dex.classes.firstOrNull { it.definingClass == REACT_INSTANCE } ?: return null
+            val cls = dex.classes.firstOrNull { it.type == REACT_INSTANCE } ?: return null
             val targets = cls.methods.filter { isTarget(it) }
             if (targets.isEmpty()) return null
             if (targets.size > 1) throw LoaderPatchException("$name: ${targets.size} hook accessors found, expected 1")

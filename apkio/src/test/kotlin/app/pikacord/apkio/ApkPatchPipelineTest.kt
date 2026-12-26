@@ -88,7 +88,7 @@ class ApkPatchPipelineTest {
                     try {
                         tmp.writeBytes(bytes)
                         val dex = DexFileFactory.loadDexFile(tmp, Opcodes.forApi(35))
-                        val cls = dex.classes.first { it.definingClass == "Lcom/facebook/react/runtime/ReactInstance;" }
+                        val cls = dex.classes.first { it.type == "Lcom/facebook/react/runtime/ReactInstance;" }
                         val target = cls.methods.first {
                             (it.accessFlags and 0x8) != 0 && it.returnType == "V" &&
                                 it.parameterTypes.map { p -> p.toString() } == listOf(
