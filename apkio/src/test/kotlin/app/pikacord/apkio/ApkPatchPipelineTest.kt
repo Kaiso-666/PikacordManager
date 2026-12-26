@@ -120,6 +120,49 @@ class ApkPatchPipelineTest {
             }
         }
 
+    /**
+     * Same inputs the on-device manager feeds (base + 3 config splits + HBC, identity reloaded from
+     * PKCS12 like ApkPatcher does). Driven by -Dapkio.partsdir=<dir with *.apk + pikacord.hbc>.
+     */
+    @Test
+    fun fullPartSetLikeManager() {
+        val dir = System.getProperty("apkio.partsdir")?.let { File(it) } ?: return
+        val outDir = File(System.getProperty("apkio.outdir") ?: File(dir, "out")).apply { mkdirs() }
+        val base = File(dir, "base.apk")
+        val splitNames = listOf("config.en", "config.xxhdpi", "config.arm64_v8a")
+        val splits = splitNames.map { File(dir, "$it.apk") }
+        val hbc = File(dir, "pikacord.hbc")
+        for (f in listOf(base, hbc) + splits) assertTrue("fixture missing: $f", f.isFile)
+
+        // Same identity handling as ApkPatcher.loadOrCreateIdentity().
+        val stored = SigningIdentity.generate().toPkcs12Bytes("manager-pw".toCharArray())
+        val identity = SigningIdentity.fromPkcs12Bytes(stored, "manager-pw".toCharArray())
+
+        val results = DiscordPatchStep(identity).patchAll(
+            base = base, splits = splits, outDir = outDir,
+            patch = DiscordPatchStep.ManifestPatch(), hbcAsset = hbc,
+        )
+        assertEquals("base + 3 splits", 4, results.size)
+        assertTrue("hook on base", results[0].hookPatched)
+        for (i in 1..3) assertEquals("no hook on split $i", false, results[i].hookPatched)
+
+        for ((i, r) in results.withIndex()) {
+            println("full set: ${r.output.name} ${r.output.length()}B entries=${r.entriesAfter}")
+            ZipFile(r.output).use { zf ->
+                val ed = AxmlEditor(zf.getInputStream(zf.getEntry("AndroidManifest.xml")).readBytes())
+                assertEquals("pkg ${r.output.name}", "app.pikacord", ed.attrValue("manifest", "package"))
+                if (i == 0) {
+                    assertEquals("Pikacord", ed.attrValue("application", "label"))
+                    assertNotNull("base has hbc", zf.getEntry(LoaderPatch.HBC_ASSET_PATH))
+                    assertTrue("base hbc bytes", hbc.readBytes().contentEquals(zf.getInputStream(zf.getEntry(LoaderPatch.HBC_ASSET_PATH)).readBytes()))
+                } else {
+                    assertEquals("split id ${splitNames[i - 1]}", splitNames[i - 1], ed.attrValue("manifest", "split"))
+                    assertTrue("split has no hbc", zf.getEntry(LoaderPatch.HBC_ASSET_PATH) == null)
+                }
+            }
+        }
+    }
+
         // PKCS12 round trip keeps the same key material (manager reuses one identity).
         val identity = SigningIdentity.generate()
         val loaded = SigningIdentity.fromPkcs12Bytes(identity.toPkcs12Bytes("pw".toCharArray()), "pw".toCharArray())

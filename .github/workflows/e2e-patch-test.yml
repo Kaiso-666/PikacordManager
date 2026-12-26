@@ -1,0 +1,144 @@
+name: E2E patch test (manager inputs)
+
+# Mirrors what PikacordManager's ApkPatcher does on a phone, on CI JVM:
+#   1. read pikacord-manifest.json from the Pikacord builds branch
+#   2. download base + config.en + config.xxhdpi + config.arm64_v8a + pikacord.hbc, verify size/sha256
+#   3. patch with DiscordPatchStep (identity round-tripped through PKCS12) like ApkPatcher.prepare()
+#   4. validate every output: apksigner (same signer), aapt2 badging, zipalign -P 16, dexdump hook
+# This exercises the exact code path the app runs, minus PackageInstaller.
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "apkio/src/main/**"
+      - ".github/workflows/e2e-patch-test.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: "8.9"
+
+      - name: Install build-tools 35.0.0
+        run: |
+          set -euo pipefail
+          SDKMANAGER="$(command -v sdkmanager || find "${ANDROID_HOME:-/usr/local/lib/android/sdk}" -name sdkmanager -type f | head -n1)"
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" "build-tools;35.0.0" >/dev/null
+          echo "BT=$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" -maxdepth 1 -type d -name '35.*' | sort -V | tail -1)" >> "$GITHUB_ENV"
+
+      - name: Resolve manifest and download inputs (like the app)
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/e2e"
+          python3 - <<'PY'
+          import hashlib, json, os, subprocess, sys, urllib.request
+          base = os.environ["RUNNER_TEMP"] + "/e2e"
+          req = urllib.request.Request("https://raw.githubusercontent.com/Kaiso-666/Pikacord/builds/pikacord-manifest.json",
+                                       headers={"Cache-Control": "no-cache", "User-Agent": "PikacordManager/0.1 e2e"})
+          manifest = json.load(urllib.request.urlopen(req, timeout=60))
+          assert manifest["schema"] == 1, manifest.get("schema")
+          d = manifest["discord"]
+          print(f"manifest: Discord {d['version']} ({d['versionCode']}), {len(d['parts'])} pinned parts")
+          def fetch(url, dest, sha, size):
+              subprocess.run(["curl", "-fsSL", "--retry", "3", "--max-time", "900", "-A", "PikacordManager/0.1 e2e", "-o", dest, url], check=True)
+              h = hashlib.sha256()
+              with open(dest, "rb") as f:
+                  for chunk in iter(lambda: f.read(1 << 20), b""):
+                      h.update(chunk)
+              got = h.hexdigest()
+              sz = os.path.getsize(dest)
+              assert got == sha, f"{url}: sha256 mismatch {got} != {sha}"
+              assert size <= 0 or sz == size, f"{url}: size mismatch {sz} != {size}"
+              print(f"OK {os.path.basename(dest)}: {sz} bytes sha256 {got[:16]}…")
+          for part in ["base", "config.en", "config.xxhdpi", "config.arm64_v8a"]:
+              info = d["parts"][part]
+              url = f"{d['tracker'].rstrip('/')}/{d['path'].strip('/')}/{part}"
+              fetch(url, f"{base}/{part}.apk", info["sha256"], info["size"])
+          h = manifest["bundle"]["hbc"]
+          fetch(h["url"], f"{base}/pikacord.hbc", h["sha256"], h["size"])
+          with open(f"{base}/pikacord.hbc", "rb") as f:
+              head = f.read(12)
+          bc = int.from_bytes(head[8:12], "little")
+          assert bc == h["hermesBytecodeVersion"] == 98, f"hbc version {bc}"
+          print(f"OK pikacord.hbc bytecode v{bc}")
+          PY
+          ls -l "$RUNNER_TEMP/e2e"
+
+      - name: Patch full part set (manager code path)
+        run: |
+          gradle :apkio:test --rerun-tasks --no-daemon --stacktrace \
+            -Dapkio.partsdir="$RUNNER_TEMP/e2e" \
+            -Dapkio.outdir="$RUNNER_TEMP/e2e/out"
+
+      - name: Validate all patched APKs
+        run: |
+          set -euo pipefail
+          OUT="$RUNNER_TEMP/e2e/out"
+          S="$GITHUB_STEP_SUMMARY"
+          fail=0
+          certs=""
+          for name in base config.en config.xxhdpi config.arm64_v8a; do
+            apk="$OUT/$name-patched.apk"
+            echo "=== $name ===" | tee -a "$S"
+            if [ "$name" = "base" ]; then
+              "$BT/apksigner" verify --verbose --print-certs "$apk" > "$RUNNER_TEMP/e2e/apksigner-$name.txt" 2>&1 || fail=1
+            else
+              "$BT/apksigner" verify --min-sdk-version 24 --verbose --print-certs "$apk" > "$RUNNER_TEMP/e2e/apksigner-$name.txt" 2>&1 || fail=1
+            fi
+            grep -E '^Verifies$|^Verified using|Signer #1 certificate SHA-256 digest' "$RUNNER_TEMP/e2e/apksigner-$name.txt" | sed 's/^/  /' | tee -a "$S"
+            cert="$(grep 'Signer #1 certificate SHA-256 digest' "$RUNNER_TEMP/e2e/apksigner-$name.txt" | awk '{print $NF}')"
+            certs="$certs$cert $name\n"
+            "$BT/zipalign" -c -P 16 -v 4 "$apk" > "$RUNNER_TEMP/e2e/zipalign-$name.txt" 2>&1 || { fail=1; }
+            grep -q 'Verification succesful' "$RUNNER_TEMP/e2e/zipalign-$name.txt" && echo "  OK zipalign -P 16" | tee -a "$S" || { echo "  FAIL zipalign see logs" | tee -a "$S"; fail=1; }
+            bytes_bad="$(grep -c 'BAD' "$RUNNER_TEMP/e2e/zipalign-$name.txt" || true)"
+            echo "  zipalign entries BAD: $bytes_bad" | tee -a "$S"
+          done
+          {
+            echo "=== assertions ==="
+            uniq_certs=$(printf "$certs" | awk 'NF{print $1}' | sort -u | wc -l)
+            [ "$uniq_certs" -eq 1 ] && echo "OK all 4 APKs signed by the same certificate" || { echo "FAIL signer certs differ"; fail=1; }
+            "$BT/aapt2" dump badging "$OUT/base-patched.apk" > "$RUNNER_TEMP/e2e/badging-base.txt"
+            head -3 "$RUNNER_TEMP/e2e/badging-base.txt"
+            grep -q "^package: name='app.pikacord'" "$RUNNER_TEMP/e2e/badging-base.txt" && echo "OK base package=app.pikacord" || { echo "FAIL base package"; fail=1; }
+            grep -q "^application-label:'Pikacord'" "$RUNNER_TEMP/e2e/badging-base.txt" && echo "OK base label=Pikacord" || { echo "FAIL base label"; fail=1; }
+            for split in config.en config.xxhdpi config.arm64_v8a; do
+              "$BT/aapt2" dump badging "$OUT/$split-patched.apk" > "$RUNNER_TEMP/e2e/badging-$split.txt"
+              head -1 "$RUNNER_TEMP/e2e/badging-$split.txt"
+              grep -q "^package: name='app.pikacord'" "$RUNNER_TEMP/e2e/badging-$split.txt" && grep -q "split='$split'" "$RUNNER_TEMP/e2e/badging-$split.txt" \
+                && echo "OK split $split: package app.pikacord split='$split'" || { echo "FAIL split $split"; fail=1; }
+            done
+            unzip -Z1 "$OUT/base-patched.apk" | grep -qx 'assets/pikacord.hbc' && echo "OK base has assets/pikacord.hbc" || { echo "FAIL hbc asset"; fail=1; }
+            mkdir -p "$RUNNER_TEMP/e2e/dex" && unzip -o -q "$OUT/base-patched.apk" 'classes*.dex' -d "$RUNNER_TEMP/e2e/dex"
+            hook=""
+            for f in "$RUNNER_TEMP/e2e/dex"/classes*.dex; do grep -aq 'loadJSBundleFromAssets' "$f" && hook="$f"; done
+            [ -n "$hook" ] && echo "OK hook dex $(basename "$hook")" || { echo "FAIL hook dex"; fail=1; }
+            [ -n "$hook" ] && "$BT/dexdump" -d "$hook" > "$RUNNER_TEMP/e2e/dexdump.txt" 2>&1 && grep -q 'assets://pikacord.hbc' "$RUNNER_TEMP/e2e/dexdump.txt" \
+              && echo "OK dexdump: hook present" || { echo "FAIL dexdump hook"; fail=1; }
+            echo "overall fail=$fail"
+          } | tee -a "$S"
+          exit $fail
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: e2e-logs
+          path: |
+            ${{ runner.temp }}/e2e/*.txt
+          if-no-files-found: warn
