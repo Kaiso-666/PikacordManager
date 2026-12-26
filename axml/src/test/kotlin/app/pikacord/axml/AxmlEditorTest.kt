@@ -43,10 +43,12 @@ class AxmlEditorTest {
         val raw = String(patched, Charsets.ISO_8859_1)
         assertFalse("old package leaked into patchable strings", raw.contains("$oldPkg.fat_client_host"))
         assertTrue("patched size sane", patched.size >= original.size)
-        // uses-permission requests must follow the renamed declared permission.
-        val rawStr = String(patched, Charsets.ISO_8859_1)
-        assertFalse("stale uses-permission for old pkg", rawStr.contains("$oldPkg.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"))
-        assertTrue("renamed uses-permission present", rawStr.contains("app.pikacord.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"))
+        // Semantic checks (the string pool keeps the original strings as dead data, so inspect attributes):
+        val uses = check.attrValues("uses-permission", "name")
+        assertFalse("stale uses-permission for old pkg", uses.contains("$oldPkg.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"))
+        assertTrue("renamed uses-permission present", uses.contains("app.pikacord.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"))
+        assertFalse("meta-data value still the old package", check.attrValues("meta-data", "value").contains(oldPkg))
+        assertTrue("authorities renamed", check.attrValues("provider", "authorities").all { !it.startsWith("$oldPkg.") })
         println("patched manifest: old=${original.size}B new=${patched.size}B")
     }
 }

@@ -59,6 +59,18 @@ class AxmlEditor(source: ByteArray) {
 
     fun hasElement(elemName: String): Boolean = elements().any { strings.getOrNull(it.nameIdx) == elemName }
 
+    /** All string values of attribute [attrName] across every element named [elemName]. */
+    fun attrValues(elemName: String, attrName: String): List<String> {
+        val out = ArrayList<String>()
+        for (el in elements()) {
+            if (strings.getOrNull(el.nameIdx) != elemName) continue
+            for (a in el.attrs) {
+                if (strings.getOrNull(a.nameIdx) == attrName) attrString(a)?.let { out.add(it) }
+            }
+        }
+        return out
+    }
+
     /**
      * Renames the manifest package and everything that has to follow it so the patched app
      * installs next to the original:
