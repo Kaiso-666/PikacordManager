@@ -2,24 +2,31 @@ package app.pikacord.manager
 
 import java.io.File
 
-/**
- * Entrypoint for patching a Discord APK into a Pikacord install.
- * Milestone 1: stub that signals the patching engine is not yet implemented.
- * Milestone 2 will implement package-rename, loader-dex injection, and signing.
- */
+/** Turns an official Discord APK into a Pikacord-patched, signed APK. */
 interface ApkPatcher {
-    suspend fun patch(input: File, output: File, manifest: PikacordManifest)
+    suspend fun patch(
+        input: File,
+        output: File,
+        manifest: PikacordManifest,
+        onStage: (String) -> Unit = {}
+    )
 }
 
+class PatcherNotImplementedException(message: String) : Exception(message)
+
 /**
- * Stub patcher used until the real engine is built (milestone 2).
- * Throws a clear error so the UI can display "patching engine not implemented yet".
+ * Milestone 1 placeholder. Milestone 2 replaces this with the real pipeline:
+ *  - binary AXML edit: package -> app.pikacord, label -> Pikacord, icon -> ours
+ *  - add loader classesN.dex + loader assets (+ per-ABI .so when needed)
+ *  - strip original signatures, align, sign (v2/v3) with the Pikacord key
  */
 class StubPatcher : ApkPatcher {
-    override suspend fun patch(input: File, output: File, manifest: PikacordManifest) {
-        throw UnsupportedOperationException(
-            "Patching engine not implemented yet (milestone 2). " +
-            "TODO: package-rename, loader-dex injection, signing hook here."
-        )
+    override suspend fun patch(
+        input: File,
+        output: File,
+        manifest: PikacordManifest,
+        onStage: (String) -> Unit
+    ) {
+        throw PatcherNotImplementedException("Patching engine not implemented yet (milestone 2).")
     }
 }

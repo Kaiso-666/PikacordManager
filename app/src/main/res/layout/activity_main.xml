@@ -4,33 +4,37 @@
     android:layout_height="match_parent"
     android:orientation="vertical"
     android:gravity="center"
-    android:padding="16dp">
+    android:padding="24dp">
+
+    <ImageView
+        android:layout_width="72dp"
+        android:layout_height="72dp"
+        android:layout_marginBottom="12dp"
+        android:contentDescription="@string/app_name"
+        android:src="@mipmap/ic_launcher" />
 
     <TextView
-        android:id="@+id/tv_version"
-        android:layout_width="wrap_content"
+        android:id="@+id/tv_status"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:textSize="18sp"
-        android:marginBottom="8dp"/>
-
-    <TextView
-        android:id="@+id/tv_target"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:textSize="14sp"
-        android:marginBottom="16dp"/>
+        android:layout_marginBottom="16dp"
+        android:gravity="center"
+        android:textSize="15sp"
+        android:text="@string/status_idle" />
 
     <Button
-        android:id="@+id/btn_check"
+        android:id="@+id/btn_install"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="@string/title_check"/>
+        android:text="@string/action_install" />
 
     <ProgressBar
         android:id="@+id/pb_progress"
-        style="?android:attr/progressBarHorizontal"
-        android:layout_width("match_parent")
-        android:layout_height("wrap_content")
-        android:visibility="gone"/>
+        style="?android:attr/progressBarStyleHorizontal"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
+        android:max="100"
+        android:visibility="gone" />
 
 </LinearLayout>

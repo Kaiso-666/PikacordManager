@@ -1,122 +1,88 @@
 package app.pikacord.manager
 
-import android.app.AlertDialog
-import android.content.Intent
-import android.os.AsyncTask
 import android.os.Bundle
+import android.view.View
+import android.widget.Button
 import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
-import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import java.io.File
 
 class MainActivity : AppCompatActivity() {
-
-    enum class State { Idle, Fetching, Downloading, Downloaded, Error }
-
-    private var state: State = State.Idle
-    private var manifest: PikacordManifest? = null
-
-    // UI fields (simplified: just the Kotlin logic; XML layout handles views)
-    private lateinit var tvVersion: TextView
-    private lateinit var tvTarget: TextView
+    private lateinit var tvStatus: TextView
+    private lateinit var btnInstall: Button
     private lateinit var pbProgress: ProgressBar
-    private lateinit var btnCheck: android.widget.Button
+    private var busy = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
-        tvVersion = findViewById(R.id.tv_version)
-        tvTarget = findViewById(R.id.tv_target)
+        tvStatus = findViewById(R.id.tv_status)
+        btnInstall = findViewById(R.id.btn_install)
         pbProgress = findViewById(R.id.pb_progress)
-        btnCheck = findViewById(R.id.btn_check)
 
-        btnCheck.setOnClickListener { checkAndDownload() }
-        updateUI(State.Idle)
+        btnInstall.setOnClickListener { startInstallFlow() }
     }
 
-    private fun checkAndDownload() {
-        withContext(Dispatchers.Default) {
+    private fun startInstallFlow() {
+        if (busy) return
+        busy = true
+        btnInstall.isEnabled = false
+        pbProgress.visibility = View.VISIBLE
+        pbProgress.progress = 0
+
+        lifecycleScope.launch {
             try {
-                state = State.Fetching
-                uiThread { updateUI(State.Fetching) }
-                manifest = ManifestClient.fetchManifest()
-                uiThread { updateUI(State.Downloaded) }
+                setStatus(getString(R.string.status_fetching))
+                val manifest = ManifestClient.fetch()
+                val discord = manifest.discord
+
+                val dest = File(cacheDir, "discord-${discord.version}.apk")
+                val cachedValid = dest.exists() && discord.sha256.isNotEmpty() &&
+                    Downloader.sha256(dest).equals(discord.sha256, ignoreCase = true)
+
+                if (!cachedValid) {
+                    dest.delete()
+                    Downloader.download(discord.url, dest) { downloaded, contentLength ->
+                        val size = if (contentLength > 0) contentLength else discord.size
+                        val pct = if (size > 0) ((downloaded * 100) / size).toInt().coerceIn(0, 100) else 0
+                        runOnUiThread {
+                            pbProgress.progress = pct
+                            tvStatus.text = getString(R.string.status_downloading, discord.version, pct)
+                        }
+                    }
+                }
+                pbProgress.progress = 100
+
+                setStatus(getString(R.string.status_verifying))
+                val actual = Downloader.sha256(dest)
+                if (discord.sha256.isNotEmpty() && !actual.equals(discord.sha256, ignoreCase = true)) {
+                    dest.delete()
+                    throw IllegalStateException("SHA-256 mismatch for Discord APK (got $actual)")
+                }
+
+                setStatus(getString(R.string.status_patching))
+                val out = File(cacheDir, "pikacord-patched.apk")
+                StubPatcher().patch(dest, out, manifest)
+
+                ApkInstaller.install(this@MainActivity, out)
+                setStatus(getString(R.string.status_done))
+            } catch (e: PatcherNotImplementedException) {
+                setStatus(getString(R.string.status_patcher_missing))
             } catch (e: Exception) {
-                uiThread { showError(e.message ?: "Unknown error") }
-                uiThread { updateUI(State.Idle) }
+                setStatus(getString(R.string.status_error, e.message ?: e.javaClass.simpleName))
+            } finally {
+                busy = false
+                btnInstall.isEnabled = true
+                pbProgress.visibility = View.GONE
             }
         }
     }
 
-    private fun startDownload() {
-        if (manifest == null) return
-        withContext(Dispatchers.IO) {
-            try {
-                val dest = cacheDir.resolve("discord.apk").file
-                pbProgress.visibility = android.view.View.VISIBLE
-                Downloader.downloadFile(
-                    manifest!!.bundle.url,
-                    dest,
-                    progress = { pbProgress.progress = it }
-                )
-                if (Downloader.verifySha256(dest, manifest!!.bundle.sha256)) {
-                    // Patch stub — milestone 2 will replace this
-                    val out = File(cacheDir, "pikacord.apk")
-                    StubPatcher().patch(dest, out, manifest!!)
-                    // Install the (unpatched) APK
-                    ApkInstaller.installApk(this, out)
-                    uiThread { updateUI(State.Downloaded) }
-                } else {
-                    showError("SHA-256 mismatch")
-                    uiThread { updateUI(State.Idle) }
-                }
-            } catch (e: Exception) {
-                uiThread { showError(e.message ?: "Download failed") }
-                uiThread { updateUI(State.Idle) }
-            }
-        }
-    }
-
-    private fun showError(msg: String) {
-        AlertDialog.Builder(this)
-            .setTitle(R.string.title_error)
-            .setMessage(msg)
-            .setPositiveButton(android.R.string.ok) { _, _ -> updateUI(State.Idle) }
-            .show()
-    }
-
-    private fun updateUI(s: State) {
-        runOnUiThread {
-            when (s) {
-                State.Idle -> {
-                    pbProgress.visibility = android.view.View.GONE
-                    btnCheck.text = getString(R.string.title_check)
-                    tvVersion.text = ""
-                    tvTarget.text = ""
-                    state = State.Idle
-                }
-                State.Fetching -> {
-                    btnCheck.text = "Fetching manifest..."
-                    state = State.Fetching
-                }
-                State.Downloading -> {
-                    btnCheck.text = "Downloading..."
-                }
-                State.Downloaded -> {
-                    btnCheck.text = "Patching engine coming in next milestone"
-                    tvVersion.text = "Discord ${manifest!!.discord.version}"
-                    tvTarget.text = "Pinned bundle: ${manifest!!.bundle.url}"
-                    state = State.Downloaded
-                }
-            }
-        }
-    }
-
-    private fun uiThread(block: Runnable) {
-        runOnUiThread(block)
+    private fun setStatus(text: String) {
+        tvStatus.text = text
     }
 }

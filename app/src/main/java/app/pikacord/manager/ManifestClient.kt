@@ -1,35 +1,31 @@
 package app.pikacord.manager
 
-import java.io.InputStream
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.IOException
 import java.net.HttpURLConnection
-import java.security.MessageDigest
-import java.util.concurrent.TimeUnit
+import java.net.URI
 
 object ManifestClient {
-    private const val MANIFEST_URL = "https://raw.githubusercontent.com/Kaiso-666/Pikacord/builds/pikacord-manifest.json"
-    private const val CONNECT_TIMEOUT = 10_000
-    private const val READ_TIMEOUT = 15_000
+    const val MANIFEST_URL =
+        "https://raw.githubusercontent.com/Kaiso-666/Pikacord/builds/pikacord-manifest.json"
 
-    suspend fun fetchManifest(): PikacordManifest {
-        val url = java.net.URI(MANIFEST_URL).toURL()
-        val conn = url.openConnection() as HttpURLConnection
-        conn.setConnectTimeout(CONNECT_TIMEOUT)
-        conn.setReadTimeout(READ_TIMEOUT)
+    private const val CONNECT_TIMEOUT_MS = 15_000
+    private const val READ_TIMEOUT_MS = 20_000
 
-        if (conn.responseCode != 200) {
-            throw RuntimeException("Manifest HTTP ${conn.responseCode}")
+    suspend fun fetch(url: String = MANIFEST_URL): PikacordManifest = withContext(Dispatchers.IO) {
+        val conn = (URI(url).toURL().openConnection() as HttpURLConnection).apply {
+            connectTimeout = CONNECT_TIMEOUT_MS
+            readTimeout = READ_TIMEOUT_MS
+            instanceFollowRedirects = true
         }
-
-        val is: InputStream = conn.inputStream
         try {
-            val data = java.lang.String(is.readBytes(), "UTF-8")
-            return PikacordManifest.parse(data)
+            val code = conn.responseCode
+            if (code != HttpURLConnection.HTTP_OK) throw IOException("manifest HTTP $code")
+            val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            PikacordManifest.parse(body)
         } finally {
-            is.close()
+            conn.disconnect()
         }
-    }
-
-    private fun MessageDigest.digestHex(): String {
-        return this.digest().joinToString("") { "%02x".format(it) }
     }
 }
