@@ -17,7 +17,7 @@ dependencies {
 
 tasks.test {
     // CI points these at real Discord APKs; absent -> test is a no-op.
-    listOf("apkio.base", "apkio.split", "apkio.outdir").forEach { key ->
+    listOf("apkio.base", "apkio.split", "apkio.outdir", "apkio.hbc").forEach { key ->
         System.getProperty(key)?.let { systemProperty(key, it) }
     }
     // Fixture paths arrive via -D and the outputs live in runner temp: never cache/reuse results.
