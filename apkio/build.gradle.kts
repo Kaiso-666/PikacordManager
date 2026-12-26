@@ -8,8 +8,8 @@ kotlin {
 
 dependencies {
     implementation(project(":axml"))
-    implementation(libs.bcpkix_jdk18on)
-    implementation(libs.bcprov_jdk18on)
+    implementation(libs.bcpkix.jdk18on)
+    implementation(libs.bcprov.jdk18on)
     implementation(libs.apksig)
     testImplementation(libs.junit)
 }
