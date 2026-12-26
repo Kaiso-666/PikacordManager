@@ -24,8 +24,8 @@ data class PikacordManifest(
     /** Optional: when null the manager repackages Discord without the Pikacord loader hook. */
     val hbc: BundleFile?,
     val assetUrl: String,
-    /** True = keep the original package name (com.discord) and leave the manifest untouched. */
-    val keepPackage: Boolean = false,
+    /** Keep the original package name (com.discord) and leave the manifest untouched; default on. */
+    val keepPackage: Boolean = true,
 ) {
     companion object {
         const val SCHEMA = 1
@@ -62,7 +62,7 @@ data class PikacordManifest(
                     )
                 },
                 assetUrl = b.optString("assetUrl", "assets://pikacord.hbc"),
-                keepPackage = root.optBoolean("keepPackage", false),
+                keepPackage = root.optBoolean("keepPackage", true),
             )
         }
     }

@@ -2,9 +2,11 @@
 
 Non-root installer for [Pikacord](https://github.com/Kaiso-666/Pikacord), a Discord Android client mod.
 Users download this app from Releases, tap **Install Pikacord**, and the manager reads the official
-Discord APK already installed on the phone (base + all splits), patches it on-device (package rename,
-Pikacord loader, label/icon), signs it with a local key and installs it next to the official Discord app.
-If Discord is not installed (or its build cannot be patched), it downloads the pinned Discord 358.15 parts
+Discord APK already installed on the phone (base + all splits), saves a copy of it, asks the user to
+uninstall the official app, then patches those files on-device (Pikacord loader + bundle), signs them
+with a local key and installs Pikacord in Discord's place — keeping package `com.discord`, because
+renaming the package breaks Discord's own startup. Later Pikacord builds install right over it.
+If Discord is not installed (and no saved copy exists), it downloads the pinned Discord 358.15 parts
 from `pikacord-manifest.json` on the Pikacord `builds` branch and verifies their SHA-256 instead.
 
 The manager never bundles or redistributes Discord's APK; the on-device path keeps everything local.
@@ -15,10 +17,11 @@ The manager never bundles or redistributes Discord's APK; the on-device path kee
 (latest GitHub Release; stable URL).
 
 1. Install the APK; allow "Install unknown apps" for Pikacord Manager when prompted.
-2. Tap **Install Pikacord** — it takes the installed Discord app's parts (base + every split, exact
-   version your phone runs) + the Pikacord bundle, patches/signs them on-device and opens the system
-   installer prompt. No big download unless Discord is missing (then it fetches the pinned 358.15 parts).
-3. Confirm. Pikacord installs as `app.pikacord` next to the untouched official Discord app.
+2. Tap **Install Pikacord** while Discord is installed — it saves Discord's APKs (base + every split,
+   exact version your phone runs) and stops with a message to uninstall the official Discord app
+   (its local data/login on this phone is removed).
+3. Uninstall Discord, tap Install again, confirm: Pikacord installs in Discord's place
+   (package `com.discord`, launcher name Discord). No big download unless Discord is missing.
 
 Release APKs are signed with the Pikacord Manager release key (certificate SHA-256
 `4d283586f200ee59f797feff9f33a3dac7752b9fedd9a8ae372f9a73ed7bf530`, valid until 2056); the
@@ -41,9 +44,13 @@ Releases are cut by pushing a `v*` tag or running the `Release` workflow
 - `InstallService` -> `ApkPatcher.prepare()` -> `ApkInstaller.install()`:
   1. Fetch `pikacord-manifest.json` (schema 1) from the Pikacord `builds` branch and the `pikacord.hbc`
      bundle (size + SHA-256 verified).
-  2. Prefer the installed official Discord app (`InstalledDiscord.find`: `com.discord` base +
-     `splitSourceDirs`, via `<queries>` package visibility; APKs are world-readable in `/data/app`) and
-     patch those files — exact device build, all splits, zero big downloads.
+  2. Prefer the official Discord app installed on the device (`InstalledDiscord.fromPackage`:
+     `com.discord` base + `splitSourceDirs`, via `<queries>` package visibility; APKs are world-readable
+     in `/data/app`) or a saved copy (`filesDir/discord-source`, snapshotted once per version) and patch
+     those files — exact device build, all splits, zero big downloads. `keepPackage` (default true)
+     leaves AndroidManifest.xml untouched; if stock Discord is still installed the pipeline saves the
+     copy and asks for the uninstall first, while an already-patched `com.discord` (contains
+     `assets/pikacord.hbc`) is updated in place.
   3. Fallback only: pick the ABI split from `Build.SUPPORTED_ABIS`, download `base`, `config.en`,
      `config.xxhdpi`, the ABI split from the pinned tracker path and verify size + SHA-256 of every file.
   4. Load or create the PKCS12 signing identity (`filesDir/signing.p12`, password in private prefs).

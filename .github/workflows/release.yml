@@ -122,18 +122,19 @@ jobs:
 
           How to use:
           1. Install the APK. When asked, allow "Install unknown apps" for Pikacord Manager.
-          2. Tap **Install Pikacord**. The manager reads the official Discord app already installed on
-             your phone (base + every installed split — the exact build your device runs), adds the
-             Pikacord bundle, patches the files on-device, signs them and shows the system install prompt.
-             If Discord is not installed (or that build cannot be patched), it downloads the pinned
-             358.15 parts instead (base + config.en + config.xxhdpi + ABI split, ~235 MB on arm64).
-          3. Confirm the prompt. Pikacord installs next to Discord as \`app.pikacord\` (Discord itself is untouched).
+          2. Tap **Install Pikacord** while the official Discord app is installed. The manager reads
+             Discord's APKs (base + every installed split — the exact build your device runs), saves a
+             copy in its private storage and asks you to uninstall the official Discord app.
+          3. Uninstall Discord (its local login/data on this phone is removed), tap Install again, and
+             confirm the prompt. Pikacord installs in Discord's place, keeping package \`com.discord\`
+             (renaming the package breaks Discord's startup) with the Pikacord bundle added.
+             Later Pikacord builds install right over it without uninstalling.
 
           Notes:
           - Never distributes Discord's APK: the installed-app path copies nothing off the device, and the
             fallback download is checked against SHA-256 hashes pinned in the Pikacord manifest.
           - APK size: ${SIZE} bytes. Signer certificate SHA-256: \`4d283586f200ee59f797feff9f33a3dac7752b9fedd9a8ae372f9a73ed7bf530\`.
-          - Target: the installed Discord build (358.15 pinned fallback). Pikacord is an unofficial mod, not affiliated with Discord.
+          - Target: the installed Discord build (358.15 pinned fallback). Pikacord replaces the official Discord app on the device; the manager keeps a copy of Discord's original files for reinstalls. Pikacord is an unofficial mod, not affiliated with Discord.
           NOTES
           if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$TAG" pikacord-manager.apk -R "$GITHUB_REPOSITORY" --clobber

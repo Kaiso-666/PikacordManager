@@ -35,7 +35,7 @@ class ApkPatcher(private val context: Context) {
 
         val installed = InstalledDiscord.find(context)
         if (installed != null) {
-            if (!installed.fromBackup) {
+            if (!installed.fromBackup && !installed.patched) {
                 onStage("Saving a copy of your Discord files…")
                 runCatching { InstalledDiscord.snapshot(context, installed) }
             }

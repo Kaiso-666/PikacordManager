@@ -73,8 +73,9 @@ class InstallService : Service() {
 
             if (manifest.keepPackage) {
                 // Same package as stock Discord: save its APKs, then ask for the uninstall so the
-                // re-signed build can take its place. Next Install uses the saved copy.
-                val installed = InstalledDiscord.fromPackage(this)
+                // re-signed build can take its place. Next Install uses the saved copy. If the
+                // installed com.discord is already a Pikacord build (signed by us), just update it.
+                val installed = InstalledDiscord.fromPackage(this)?.takeIf { !it.patched }
                 if (installed != null) {
                     setStage(getString(R.string.status_saving_discord))
                     val saved = withContext(Dispatchers.IO) { InstalledDiscord.snapshot(this@InstallService, installed) }

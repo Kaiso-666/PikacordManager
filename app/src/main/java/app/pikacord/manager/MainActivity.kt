@@ -270,6 +270,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     companion object {
-        private const val INSTALLED_PACKAGE = "app.pikacord"
+        private const val INSTALLED_PACKAGE = "com.discord"
     }
 }

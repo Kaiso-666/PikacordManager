@@ -21,6 +21,8 @@ data class InstalledDiscord(
     val base: File,
     val splits: List<File>,
     val fromBackup: Boolean = false,
+    /** True when this base already contains assets/pikacord.hbc (a Pikacord build, not stock Discord). */
+    val patched: Boolean = false,
 ) {
     companion object {
         const val PACKAGE = "com.discord"
@@ -29,9 +31,19 @@ data class InstalledDiscord(
 
         fun isInstalled(context: Context): Boolean = fromPackage(context) != null
 
-        /** Installed Discord first, then a previously saved copy; null when neither is usable. */
-        fun find(context: Context): InstalledDiscord? =
-            fromPackage(context) ?: fromBackup(context)
+        /**
+         * Source files to patch: a saved copy of stock Discord when we have one, otherwise the
+         * installed package (stock or an earlier Pikacord build). Null when neither is usable.
+         */
+        fun find(context: Context): InstalledDiscord? {
+            val pkg = fromPackage(context)
+            val backup = fromBackup(context)
+            return when {
+                pkg != null && !pkg.patched -> pkg
+                backup != null -> backup
+                else -> pkg
+            }
+        }
 
         /** Null when Discord is absent, hidden from us (package visibility) or unreadable. */
         fun fromPackage(context: Context): InstalledDiscord? {
@@ -57,6 +69,7 @@ data class InstalledDiscord(
                 versionCode = info.longVersionCode,
                 base = base,
                 splits = splits,
+                patched = containsEntry(base, "assets/pikacord.hbc"),
             )
         }
 
@@ -125,9 +138,11 @@ data class InstalledDiscord(
         }
 
         /** True when the APK can actually be opened (world-readable /data/app files, readable zip). */
-        private fun readableApk(file: File): Boolean =
+        private fun readableApk(file: File): Boolean = containsEntry(file, "AndroidManifest.xml")
+
+        private fun containsEntry(file: File, entry: String): Boolean =
             file.isFile && runCatching {
-                ZipFile(file).use { it.getEntry("AndroidManifest.xml") != null }
+                ZipFile(file).use { it.getEntry(entry) != null }
             }.getOrDefault(false)
     }
 }

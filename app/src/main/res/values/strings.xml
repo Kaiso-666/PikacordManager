@@ -17,14 +17,14 @@
     <string name="state_installed_title">Pikacord is installed</string>
     <string name="state_failed_title">Couldn\'t finish</string>
 
-    <string name="status_idle">Pikacord is a modded build of Discord, installed as a separate app. Tap Install to build it from the Discord app already on this phone.</string>
+    <string name="status_idle">Pikacord is a modded build of Discord. Tap Install to build it from the Discord app already on this phone. Discord\'s code depends on its package name, so Pikacord takes the official app\'s place: the manager saves Discord\'s files and asks you to uninstall it first.</string>
     <string name="status_starting">Starting…</string>
     <string name="status_fetching">Checking the latest Pikacord release…</string>
     <string name="status_manifest">Pikacord bundle ready · fallback Discord %1$s (%2$d parts)</string>
     <string name="status_installing">Opening the Android installer…</string>
     <string name="status_confirm">Confirm the Android install prompt to finish.</string>
     <string name="status_confirm_notif">Tap to confirm the Pikacord installation</string>
-    <string name="status_installed">Open Pikacord from here or your launcher. The official Discord app is unchanged.</string>
+    <string name="status_installed">Open Pikacord from here or your launcher (it shows as Discord). New Pikacord builds install right over it.</string>
     <string name="status_installed_notif">Pikacord installed — tap to open the manager</string>
     <string name="status_error">Couldn\'t finish: %1$s</string>
     <string name="status_saving_discord">Saving a copy of your Discord files…</string>
@@ -42,8 +42,8 @@
 
     <string name="howto_title">How it works</string>
     <string name="howto_1">Reads the official Discord app already on your phone — same version, exact splits, no big download. No Discord? It fetches the pinned 358.15 parts and checks their SHA-256 hashes.</string>
-    <string name="howto_2">Adds the Pikacord bundle, renames the package and signs the result with a key stored only on this device.</string>
-    <string name="howto_3">Discord stays untouched. Pikacord installs next to it as a separate app (app.pikacord).</string>
+    <string name="howto_2">Adds the Pikacord bundle and signs the result with a key stored only on this device.</string>
+    <string name="howto_3">Keeps Discord\'s package name (com.discord) — renaming it breaks Discord\'s startup. The manager saves Discord\'s original files, you uninstall the official app, then Pikacord installs in its place.</string>
     <string name="howto_4">Free and open source. No root, no account, no ads, no tracking.</string>
 
     <string name="source_title">Source code &amp; releases</string>
