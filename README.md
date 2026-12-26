@@ -26,7 +26,12 @@ Releases are cut by pushing a `v*` tag or running the `Release` workflow
 
 ## Status — on-device pipeline (M3, builds in CI; device test pending)
 
-- `MainActivity` -> `ApkPatcher.prepare()` -> `ApkInstaller.install()`:
+- Runs in `InstallService`, a foreground `dataSync` service with a progress notification and a
+  partial wake lock, so the download/patch/sign work keeps going when the app is backgrounded or
+  the screen turns off. State lives in `Pipeline` (`StateFlow`); `MainActivity` only renders it.
+- UI (Material 3 dark, electric-yellow brand): hero tile + tagline, status card with state dot and
+  linear progress, big Install button, size hint, "What happens when you tap Install" card, footer.
+- `InstallService` -> `ApkPatcher.prepare()` -> `ApkInstaller.install()`:
   1. Fetch `pikacord-manifest.json` (schema 1) from the Pikacord `builds` branch.
   2. Pick the ABI split from `Build.SUPPORTED_ABIS` (`arm64_v8a`, `armeabi_v7a`, `x86`, `x86_64`).
   3. Download `base`, `config.en`, `config.xxhdpi`, the ABI split and `pikacord.hbc` from the pinned
@@ -36,7 +41,9 @@ Releases are cut by pushing a `v*` tag or running the `Release` workflow
      manifest rename on all parts, HBC asset + dex loader hook on base, streaming rebuild + 16 KiB
      align, apksig v2+v3 signature.
   6. `PackageInstaller` session (`MODE_FULL_INSTALL`) with base + 3 splits; `InstallResultReceiver`
-     handles the confirm intent (`STATUS_PENDING_USER_ACTION`) and success/failure.
+     reports `NeedConfirm` / `Success` / `Failure` to the service. The confirm intent opens directly
+     when the app is in front; otherwise the foreground notification doubles as the confirm prompt
+     (tap it to show the system dialog). Success/failure ends in a notification.
 - `REQUEST_INSTALL_PACKAGES` is declared; the app sends the user to "Install unknown apps" settings
   if the permission is not granted.
 - Only `config.en` and `config.xxhdpi` are installed as config splits for now (English UI; xxhdpi
