@@ -58,7 +58,7 @@ jobs:
 
       - name: Run AXML editor test on real manifest
         run: |
-          gradle :axml:test --no-daemon --stacktrace \
+          gradle :axml:test --rerun-tasks --no-daemon --stacktrace \
             -Daxml.fixture="$RUNNER_TEMP/m/AndroidManifest.xml" \
             -Daxml.out="$RUNNER_TEMP/m/patched.xml"
 

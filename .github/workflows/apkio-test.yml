@@ -70,7 +70,7 @@ jobs:
 
       - name: Run apkio test
         run: |
-          gradle :apkio:test --no-daemon --stacktrace \
+          gradle :apkio:test --rerun-tasks --no-daemon --stacktrace \
             -Dapkio.base="$RUNNER_TEMP/m/base.apk" \
             -Dapkio.split="$RUNNER_TEMP/m/config.en.apk" \
             -Dapkio.outdir="$RUNNER_TEMP/m/out"

@@ -19,6 +19,8 @@ tasks.test {
     listOf("apkio.base", "apkio.split", "apkio.outdir").forEach { key ->
         System.getProperty(key)?.let { systemProperty(key, it) }
     }
+    // Fixture paths arrive via -D and the outputs live in runner temp: never cache/reuse results.
+    outputs.upToDateWhen { false }
     testLogging {
         events("passed", "failed", "skipped")
         showStandardStreams = true
