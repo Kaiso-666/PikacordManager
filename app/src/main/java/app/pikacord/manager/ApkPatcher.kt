@@ -29,7 +29,9 @@ class ApkPatcher(private val context: Context) {
     ): Outcome = withContext(Dispatchers.IO) {
         workDir.mkdirs()
 
-        val hbc = fetchHbc(manifest, workDir, onStage)
+        // hbc is null when the manifest omits it (bundle-less repackage, used to bisect loader issues).
+        val hbc = manifest.hbc?.let { fetchHbc(it, manifest.assetUrl, workDir, onStage) }
+        if (hbc == null) onStage("No Pikacord bundle in manifest — repackaging Discord only…")
 
         val installed = InstalledDiscord.find(context)
         if (installed != null) {
@@ -78,23 +80,23 @@ class ApkPatcher(private val context: Context) {
         Outcome(results, d.version)
     }
 
-    private suspend fun fetchHbc(manifest: PikacordManifest, workDir: File, onStage: (String) -> Unit): File {
-        val hbc = File(workDir, "pikacord.hbc")
-        val hb = manifest.hbc
+    private suspend fun fetchHbc(hb: BundleFile, assetUrl: String, workDir: File, onStage: (String) -> Unit): File {
+        val name = assetUrl.substringAfterLast('/').ifBlank { "pikacord.hbc" }
+        val hbc = File(workDir, name)
         if (!isValid(hbc, hb.size, hb.sha256)) {
             hbc.delete()
             onStage("Downloading Pikacord loader (${hb.size} bytes)…")
             Downloader.download(hb.url, hbc) { _, _ -> }
             if (!isValid(hbc, hb.size, hb.sha256)) {
                 hbc.delete()
-                throw IllegalStateException("pikacord.hbc failed the SHA-256/size check")
+                throw IllegalStateException("$name failed the SHA-256/size check")
             }
         }
         return hbc
     }
 
     /** Runs signing identity load + patch/sign; returns the patched APKs (base first). */
-    private fun patchParts(base: File, splits: List<File>, hbc: File, workDir: File): List<File> {
+    private fun patchParts(base: File, splits: List<File>, hbc: File?, workDir: File): List<File> {
         val identity = loadOrCreateIdentity()
         val outDir = File(workDir, "out")
         if (outDir.exists()) outDir.deleteRecursively()

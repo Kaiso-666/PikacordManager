@@ -21,7 +21,8 @@ data class BundleFile(val url: String, val size: Long, val sha256: String)
 data class PikacordManifest(
     val schema: Int,
     val discord: DiscordInfo,
-    val hbc: BundleFile,
+    /** Optional: when null the manager repackages Discord without the Pikacord loader hook. */
+    val hbc: BundleFile?,
     val assetUrl: String,
 ) {
     companion object {
@@ -41,7 +42,7 @@ data class PikacordManifest(
             }
 
             val b = root.getJSONObject("bundle")
-            val hbcObj = b.getJSONObject("hbc")
+            val hbcObj = b.optJSONObject("hbc")?.takeIf { it.optString("url").isNotBlank() }
             return PikacordManifest(
                 schema = schema,
                 discord = DiscordInfo(
@@ -51,11 +52,13 @@ data class PikacordManifest(
                     path = d.getString("path"),
                     parts = parts,
                 ),
-                hbc = BundleFile(
-                    url = hbcObj.getString("url"),
-                    size = hbcObj.getLong("size"),
-                    sha256 = hbcObj.getString("sha256"),
-                ),
+                hbc = hbcObj?.let {
+                    BundleFile(
+                        url = it.getString("url"),
+                        size = it.getLong("size"),
+                        sha256 = it.getString("sha256"),
+                    )
+                },
                 assetUrl = b.optString("assetUrl", "assets://pikacord.hbc"),
             )
         }
