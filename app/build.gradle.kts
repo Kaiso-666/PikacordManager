@@ -11,8 +11,9 @@ android {
         applicationId = "app.pikacord.manager"
         minSdk = 28
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.1.0"
+        // Release workflow passes -PpikacordVersionName/-PpikacordVersionCode (from the tag + run number).
+        versionName = (findProperty("pikacordVersionName") as String?) ?: "0.1.0"
+        versionCode = (findProperty("pikacordVersionCode") as String?)?.toInt() ?: 1
     }
 
     buildTypes {

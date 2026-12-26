@@ -8,6 +8,22 @@ milestones), signs it and installs it next to the official Discord app.
 The manager never bundles or redistributes Discord's APK; it fetches the pinned version at runtime
 and verifies its SHA-256 against `pikacord-manifest.json` from the Pikacord `builds` branch.
 
+## Download
+
+[**Download pikacord-manager.apk**](https://github.com/Kaiso-666/PikacordManager/releases/latest/download/pikacord-manager.apk)
+(latest GitHub Release; stable URL).
+
+1. Install the APK; allow "Install unknown apps" for Pikacord Manager when prompted.
+2. Tap **Install Pikacord** — it downloads the pinned Discord 358.15 parts + Pikacord bundle
+   (~235 MB on arm64), patches/signs them on-device and opens the system installer prompt.
+3. Confirm. Pikacord installs as `app.pikacord` next to the untouched official Discord app.
+
+Release APKs are signed with the Pikacord Manager release key (certificate SHA-256
+`4d283586f200ee59f797feff9f33a3dac7752b9fedd9a8ae372f9a73ed7bf530`, valid until 2056); the
+private key lives only in GitHub Actions secrets (`RELEASE_KEY_PKCS8_B64`, `RELEASE_CERT_PEM_B64`).
+Releases are cut by pushing a `v*` tag or running the `Release` workflow
+(`.github/workflows/release.yml`: `:app:assembleRelease` → zipalign → apksigner v2+v3 → GitHub Release).
+
 ## Status — on-device pipeline (M3, builds in CI; device test pending)
 
 - `MainActivity` -> `ApkPatcher.prepare()` -> `ApkInstaller.install()`:
@@ -53,7 +69,8 @@ and verifies its SHA-256 against `pikacord-manifest.json` from the Pikacord `bui
 
 ## Build
 
-Nothing needs to be installed locally — GitHub Actions builds it (`.github/workflows/build.yml`):
+Nothing needs to be installed locally — GitHub Actions builds it (`.github/workflows/build.yml` debug;
+`.github/workflows/release.yml` signed release):
 JDK 21, Android SDK platform 35 + build-tools 35.0.0, Gradle 8.9, AGP 8.7.3, Kotlin 2.0.21.
 
 ## License
