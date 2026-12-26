@@ -46,8 +46,8 @@ class ApkPatchPipelineTest {
             assertTrue("zip valid: ${r.output}", r.entriesAfter > 0)
             assertTrue("at most META-INF sigs dropped", r.entriesBefore - r.entriesAfter <= 8)
         }
-        assertEquals("hook only on base", true, results[0].hookPatched)
-        assertEquals("hook not on split", false, results[1].hookPatched)
+        assertTrue("hook only on base", results[0].hookPatched)
+        assertFalse("hook not on split", results[1].hookPatched)
 
         // base: manifest package/label renamed, no stale signatures, manifest still parses.
         val baseOut = results[0].output
@@ -144,7 +144,7 @@ class ApkPatchPipelineTest {
         )
         assertEquals("base + 3 splits", 4, results.size)
         assertTrue("hook on base", results[0].hookPatched)
-        for (i in 1..3) assertEquals("no hook on split $i", false, results[i].hookPatched)
+        for (i in 1..3) assertFalse("no hook on split $i", results[i].hookPatched)
 
         for ((i, r) in results.withIndex()) {
             println("full set: ${r.output.name} ${r.output.length()}B entries=${r.entriesAfter}")
