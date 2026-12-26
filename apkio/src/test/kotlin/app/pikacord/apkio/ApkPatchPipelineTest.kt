@@ -127,7 +127,7 @@ class ApkPatchPipelineTest {
     @Test
     fun fullPartSetLikeManager() {
         val dir = System.getProperty("apkio.partsdir")?.let { File(it) } ?: return
-        val outDir = File(System.getProperty("apkio.outdir") ?: File(dir, "out")).apply { mkdirs() }
+        val outDir = File(System.getProperty("apkio.outdir") ?: File(dir, "out").path).apply { mkdirs() }
         val base = File(dir, "base.apk")
         val splitNames = listOf("config.en", "config.xxhdpi", "config.arm64_v8a")
         val splits = splitNames.map { File(dir, "$it.apk") }
