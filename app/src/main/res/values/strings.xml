@@ -11,6 +11,11 @@
     <string name="action_update">Update</string>
     <string name="action_hint">Uses the Discord app on this phone. Nothing is uploaded.</string>
 
+    <string name="tab_home">Home</string>
+    <string name="tab_plugins">Plugins</string>
+    <string name="tab_settings">Settings</string>
+    <string name="tab_log">Log</string>
+
     <string name="state_idle_title">Ready to install</string>
     <string name="state_running_title">Installing Pikacord</string>
     <string name="state_confirm_title">Confirm installation</string>
@@ -39,6 +44,70 @@
     <string name="update_installing">Opening the Android installer…</string>
     <string name="update_done">Update installed. Reopen Pikacord Manager to use the new version.</string>
     <string name="update_failed">Update failed: %1$s</string>
+
+    <string name="home_pikacord_title">Pikacord app</string>
+    <string name="home_bridge_unavailable">File access is off — allow it to sync plugins and settings.</string>
+    <string name="home_bridge_waiting">Not synced yet. Open Pikacord once to connect.</string>
+    <string name="home_bridge_status">Bundle %1$s · %2$d of %3$d plugins on</string>
+
+    <string name="pikacord_icon_title">Pikacord app icon</string>
+    <string name="pikacord_icon_sub">The launcher icon put into the patched Pikacord app.</string>
+    <string name="pikacord_icon_discord">Discord</string>
+    <string name="pikacord_icon_yellow">Classic</string>
+    <string name="pikacord_icon_neon">Neon</string>
+    <string name="pikacord_icon_paper">Paper</string>
+    <string name="pikacord_icon_note_applied">This icon is on Pikacord.</string>
+    <string name="pikacord_icon_note_apply">Reinstall Pikacord to apply this icon.</string>
+    <string name="pikacord_icon_note_first">Used the next time Pikacord is installed.</string>
+    <string name="pikacord_icon_apply">Apply now</string>
+
+    <string name="bridge_no_access">Allow \"All files access\" so Pikacord Manager can sync plugins and settings with Pikacord.</string>
+    <string name="bridge_allow_access">Allow file access</string>
+    <string name="bridge_waiting_pikacord">Waiting for Pikacord — open it once to sync.</string>
+    <string name="bridge_synced">Pikacord %1$s · synced %2$s</string>
+    <string name="bridge_applying">Waiting for Pikacord to apply…</string>
+    <string name="bridge_applied">Applied ✓</string>
+    <string name="bridge_errors">Pikacord reported: %1$s</string>
+    <string name="bridge_write_failed">Couldn\'t write the change — check file access.</string>
+
+    <string name="plugins_add_title">Add a Vendetta plugin</string>
+    <string name="plugins_add_sub">Paste the plugin URL (ending with /). It installs when Pikacord next syncs.</string>
+    <string name="plugins_url_hint">https://example.com/my-plugin/</string>
+    <string name="plugins_install">Install plugin</string>
+    <string name="plugins_url_invalid">That doesn\'t look like a plugin URL.</string>
+    <string name="plugins_install_queued">Plugin queued for install.</string>
+    <string name="plugins_empty">No plugins yet. Open Pikacord once so its plugins show up here.</string>
+    <string name="plugin_kind_vendetta">Vendetta</string>
+    <string name="plugin_kind_bunny">Pikacord</string>
+    <string name="plugin_not_installed">not installed</string>
+    <string name="plugin_install">Install</string>
+    <string name="plugin_remove">Remove</string>
+    <string name="plugin_uninstall">Uninstall</string>
+    <string name="plugin_update">Update</string>
+
+    <string name="settings_general">General</string>
+    <string name="settings_dev">Developer settings</string>
+    <string name="settings_dev_sub">Show the Developer page in Pikacord settings.</string>
+    <string name="settings_discord_dev">Discord experiments</string>
+    <string name="settings_discord_dev_sub">Unlock Discord developer settings.</string>
+    <string name="settings_safe_mode">Safe mode</string>
+    <string name="settings_safe_mode_sub">Load Pikacord without plugins and themes. Applies after restart.</string>
+    <string name="settings_eval">Eval command</string>
+    <string name="settings_eval_sub">Enable the /eval command in Discord.</string>
+    <string name="settings_developer">Developer</string>
+    <string name="settings_debugger_url">Debugger URL</string>
+    <string name="settings_loader">Loader config</string>
+    <string name="settings_custom_url">Load from custom URL</string>
+    <string name="settings_custom_url_sub">Fetch the Pikacord bundle from your own URL instead of the built-in one.</string>
+    <string name="settings_custom_url_hint">http://localhost:4040/bunny.js</string>
+    <string name="settings_rdt">Load React DevTools</string>
+    <string name="settings_rdt_sub">Preload React DevTools for remote debugging.</string>
+    <string name="settings_save">Save changes</string>
+    <string name="settings_unsaved">You have unsaved changes.</string>
+
+    <string name="log_title">Pikacord log</string>
+    <string name="log_sub">Last lines of Android/media/com.discord/pikacord.log</string>
+    <string name="log_empty">No log yet. Open Pikacord once, then come back.</string>
 
     <string name="howto_title">How it works</string>
     <string name="howto_1">Reads the official Discord app already on your phone — same version, exact splits, no big download. No Discord? It fetches the pinned 358.15 parts and checks their SHA-256 hashes.</string>

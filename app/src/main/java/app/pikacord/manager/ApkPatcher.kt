@@ -103,13 +103,18 @@ class ApkPatcher(private val context: Context) {
         val outDir = File(workDir, "out")
         if (outDir.exists()) outDir.deleteRecursively()
         outDir.mkdirs()
-        return DiscordPatchStep(identity).patchAll(
+        val icon = PikacordIcon.chosen(context)
+        val iconReplacements = PikacordIcon.loadReplacements(context, icon)
+        val results = DiscordPatchStep(identity).patchAll(
             base = base,
             splits = splits,
             outDir = outDir,
             patch = DiscordPatchStep.ManifestPatch(keepOriginalPackage = keepPackage),
             hbcAsset = hbc,
-        ).map { it.output }
+            iconReplacements = iconReplacements,
+        )
+        if (iconReplacements.isNotEmpty()) PikacordIcon.markApplied(context, icon)
+        return results.map { it.output }
     }
 
     /** Throws a descriptive IllegalStateException when [file] fails the manifest size/sha256 check. */

@@ -30,7 +30,13 @@ class DiscordPatchStep(private val identity: SigningIdentity) {
         val hookPatched: Boolean = false,
     )
 
-    fun patch(apk: File, outDir: File, patch: ManifestPatch = ManifestPatch(), hbcAsset: File? = null): PatchResult {
+    fun patch(
+        apk: File,
+        outDir: File,
+        patch: ManifestPatch = ManifestPatch(),
+        hbcAsset: File? = null,
+        iconReplacements: Map<String, ByteArray> = emptyMap(),
+    ): PatchResult {
         outDir.mkdirs()
 
         val manifestBytes = readManifest(apk)
@@ -61,6 +67,10 @@ class DiscordPatchStep(private val identity: SigningIdentity) {
             val patchedDex = LoaderPatch.patchDexEntries(apk)
             replacements.putAll(patchedDex)
         }
+        // Optional launcher icon re-skin (PNG + adaptive-icon XML entries).
+        if (iconReplacements.isNotEmpty()) {
+            AdaptiveIconPatch.build(apk, iconReplacements)?.let { replacements.putAll(it) }
+        }
         val zipOpts = ZipRebuilder.Options(
             replacements = replacements,
             drop = ::isSignatureEntry,
@@ -90,8 +100,9 @@ class DiscordPatchStep(private val identity: SigningIdentity) {
         outDir: File,
         patch: ManifestPatch = ManifestPatch(),
         hbcAsset: File? = null,
-    ): List<PatchResult> = listOf(patch(base, outDir, patch, hbcAsset)) +
-        splits.map { patch(it, outDir, patch) } // HBC asset + hook go into base only
+        iconReplacements: Map<String, ByteArray> = emptyMap(),
+    ): List<PatchResult> = listOf(patch(base, outDir, patch, hbcAsset, iconReplacements)) +
+        splits.map { patch(it, outDir, patch) } // HBC asset + hook + icon go into base only
 
     private fun countEntries(apk: File): Int {
         var n = 0

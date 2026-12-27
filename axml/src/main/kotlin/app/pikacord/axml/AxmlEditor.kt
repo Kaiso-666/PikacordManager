@@ -71,6 +71,39 @@ class AxmlEditor(source: ByteArray) {
         return out
     }
 
+    /** Typed value type of the first attribute [attrName] on the first element [elemName], or null. */
+    fun attrType(elemName: String, attrName: String): Int? {
+        val a = findAttr(elemName, attrName) ?: return null
+        return bytes[a.offset + 15].toInt() and 0xFF
+    }
+
+    /** Typed value data of the first attribute [attrName] on the first element [elemName], or null. */
+    fun attrData(elemName: String, attrName: String): Int? {
+        val a = findAttr(elemName, attrName) ?: return null
+        return u32(a.offset + 16)
+    }
+
+    /** Overwrites the attribute [attrName] on the first element [elemName] with a resource reference. */
+    fun setAttrRef(elemName: String, attrName: String, ref: Int): Boolean {
+        val a = findAttr(elemName, attrName) ?: return false
+        putU32(bytes, a.offset + 8, -1) // rawValue
+        putU16(bytes, a.offset + 12, 8) // Res_value.size
+        bytes[a.offset + 14] = 0 // res0
+        bytes[a.offset + 15] = TYPE_REFERENCE.toByte()
+        putU32(bytes, a.offset + 16, ref)
+        return true
+    }
+
+    private fun findAttr(elemName: String, attrName: String): AttrRef? {
+        for (el in elements()) {
+            if (strings.getOrNull(el.nameIdx) != elemName) continue
+            for (a in el.attrs) {
+                if (strings.getOrNull(a.nameIdx) == attrName) return a
+            }
+        }
+        return null
+    }
+
     /**
      * Renames the manifest package and everything that has to follow it so the patched app
      * installs next to the original:
@@ -347,6 +380,7 @@ class AxmlEditor(source: ByteArray) {
         private const val CHUNK_STRING_POOL = 0x0001
         private const val CHUNK_START_ELEMENT = 0x0102
         private const val FLAG_UTF8 = 0x100
+        private const val TYPE_REFERENCE = 0x01
         private const val TYPE_STRING = 0x03
         private const val ANDROID_NS = "http://schemas.android.com/apk/res/android"
         private val COMPONENT_ELEMENTS = setOf("activity", "activity-alias", "service", "receiver", "provider")

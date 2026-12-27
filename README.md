@@ -103,3 +103,12 @@ JDK 21, Android SDK platform 35 + build-tools 35.0.0, Gradle 8.9, AGP 8.7.3, Kot
 ## License
 
 BSD-3-Clause, see [LICENSE](LICENSE). Copyright (c) 2026, Kaiso-666.
+
+## Manager tabs
+
+- **Home** — install / reinstall Pikacord, live Pikacord status, Pikacord app icon picker (Discord default, Classic, Neon, Paper; baked into the patched APK on the next install).
+- **Plugins** — enable/disable/update/install/remove Vendetta (and repository) plugins, add a plugin by URL.
+- **Settings** — every Pikacord setting (developer settings, Discord experiments, safe mode, eval command, debugger URL, custom load URL, React DevTools).
+- **Log** — tail of `Android/media/com.discord/pikacord.log`.
+
+Plugins and settings are synced through JSON files in `Android/media/com.discord` (`pikacord-control.json` written by the manager, `pikacord-state.json` written by the Pikacord bundle). Requires "All files access" on Android 11+. Changes apply the next time Pikacord is open (or at its next launch).
